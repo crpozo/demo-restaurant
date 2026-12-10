@@ -32,15 +32,17 @@ Pages solo sirve archivos estáticos, así que ahí no corre el servidor de toke
 1. El navegador pide un token temporal a `GET /api/voice-token`. La API key vive solo en el servidor (`server/index.js`).
 2. Con ese token abre un WebSocket a `wss://agents.assemblyai.com/v1/ws` y envía `session.update` con el prompt, el saludo, la voz y las herramientas.
 3. El micrófono se envía como PCM16 a 24 kHz (`public/pcm-capture.js`) y el audio del agente se reproduce al llegar (`src/voice/useVoiceAgent.js`).
-4. Cuando el agente llama una herramienta, `src/voice/LiveCall.jsx` la resuelve contra los datos de la demo y crea la reserva, que aparece en **Salón > Reservas > Eventos privados**.
+4. Cuando el agente llama una herramienta, `src/voice/LiveCall.jsx` la resuelve contra los datos de la demo y crea la reserva de mesa, que aparece en **Salón > Reservas > Tomadas por el agente de voz**.
 
 AssemblyAI pone la transcripción, el modelo de lenguaje y la voz en una sola conexión, así que no hace falta otra key.
 
 ## Qué ajustar
 
-Todo lo que el agente sabe está en `src/voice/agentConfig.js`: prompt, saludo, voz (`lola`), aforos, menús de grupo y porcentaje de abono.
+Todo lo que el agente sabe está en `src/voice/agentConfig.js`: prompt, saludo, voz (`lola`), zonas, mesas y máximo de personas por reserva. El agente reserva mesas: pide personas, día, hora y nombre, verifica la disponibilidad, crea la reserva y se despide.
 
-Los aforos, los precios de los menús de grupo y el abono del 30 % son supuestos de la demo. El envío del link de abono por WhatsApp está simulado.
+La disponibilidad y la asignación de mesas son supuestos de la demo. El envío de la confirmación por WhatsApp está simulado.
+
+`lola` es la única voz con acento español nativo de AssemblyAI y su acento no se puede cambiar; el prompt le da el trato y el vocabulario de Ecuador.
 
 ## Diseño e imágenes
 

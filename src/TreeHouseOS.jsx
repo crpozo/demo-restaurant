@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
-  ArrowRight, BarChart3, CalendarClock, CalendarDays, Camera, Check, Clock, LayoutGrid, Link2, MapPin, Minus,
+  ArrowRight, BarChart3, CalendarClock, CalendarDays, Camera, Check, Clock, LayoutGrid, MapPin, Minus,
   PhoneCall, Play, Plus, Receipt, RotateCcw, Send, Users, X,
 } from "lucide-react";
 import {
@@ -84,7 +84,7 @@ const GUESTS = [
   { name: "Grupo Ortiz", visits: 6, note: "Factura a nombre de empresa.", avg: 61 },
   { name: "Lucía Montalvo", visits: 4, note: "Celebra aniversario en diciembre.", avg: 38 },
 ];
-const EVENT = { id: "EV-1219", date: "Sáb 19 dic", time: "19:30", name: "Constructora Ilaló", contact: "Daniela Paredes", pax: 50, space: "Terraza", menu: "menú Fuego", total: 3000, deposit: 900 };
+const EVENT = { id: "RS-1212", date: "Sáb 12 dic", time: "20:00", name: "Daniela Paredes", pax: 4, space: "Terraza", table: "14", note: "Aniversario" };
 
 /* ───────────── Shell ───────────── */
 const NAV = [
@@ -253,14 +253,14 @@ function FloorView({ events }) {
               </ul>
               {events.length > 0 && (
                 <>
-                  <SideLabel className="mt-5">Eventos privados</SideLabel>
+                  <SideLabel className="mt-5">Tomadas por el agente de voz</SideLabel>
                   <div className="flex flex-col gap-2">
                     {events.map((ev) => (
                       <div key={ev.id} className="rounded-md border border-[#D3D9D3] bg-white p-3">
                         <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="font-semibold text-[#13241A]">{ev.date} · {ev.time}</span><span className="shrink-0 text-[11px] text-[#6C7067]">{ev.id}</span></div>
                         <div className="mt-1 text-[13px]">{ev.name}</div>
-                        <div className="text-[11.5px] text-[#6C7067]">{ev.pax} pers. · {ev.space} · {ev.menu}</div>
-                        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[#9C5F43]"><PhoneCall size={12} strokeWidth={1.6} /> {ev.live ? "Tomada en vivo por el agente de voz" : "Tomada por el agente de voz"} · abono pendiente</div>
+                        <div className="text-[11.5px] text-[#6C7067]">{ev.pax} pers. · {ev.space} · Mesa {ev.table}{ev.note ? ` · ${ev.note}` : ""}</div>
+                        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[#9C5F43]"><PhoneCall size={12} strokeWidth={1.6} /> {ev.live ? "Llamada en vivo" : "Llamada de ejemplo"} · confirmada por WhatsApp</div>
                       </div>
                     ))}
                   </div>
@@ -755,37 +755,29 @@ const Stat = ({ k, v, sub }) => (
 
 /* ───────────── Vista 3 · Agente de voz ───────────── */
 const CALL = [
-  { who: "a", t: "0:02", text: "TreeHouse Cumbayá, buenas tardes. Le atiende el asistente virtual del restaurante. ¿En qué le puedo ayudar?" },
-  { who: "c", t: "0:09", text: "Hola, buenas tardes. Quiero saber si puedo reservar el restaurante para la cena de fin de año de mi empresa. Somos unas 50 personas." },
-  { who: "a", t: "0:18", text: "Con gusto, sí recibimos eventos privados. ¿Para qué fecha la tiene pensada y a nombre de quién registro la solicitud?" },
-  { who: "c", t: "0:27", text: "Soy Daniela Paredes, de Constructora Ilaló. Queremos el sábado 19 de diciembre, en la noche." },
-  { who: "s", t: "0:31", text: "Aforo verificado · Terraza: 60 personas sentadas · libre el sáb 19 dic de 19:00 a 23:30" },
-  { who: "a", t: "0:34", text: "Gracias, Daniela. La terraza está libre esa noche y recibe hasta 60 personas sentadas, así que 50 entran con comodidad. ¿A qué hora les gustaría llegar?" },
-  { who: "c", t: "0:45", text: "A las siete y media. ¿Qué opciones de menú tienen para grupos?" },
-  { who: "a", t: "0:51", text: "Para grupos trabajamos menús de tres tiempos. El menú Fuego trae tiradito de atún, bife de chorizo o salmón al grill, y volcán de chocolate, a 48 dólares por persona. El menú Joyas trae carpaccio de pulpo acevichado, picanha Angus o corvina de roca, y crème brûlée, a 62. Los dos incluyen un coctel de bienvenida." },
-  { who: "c", t: "1:22", text: "El Fuego suena bien. Hay cuatro personas vegetarianas, ¿se puede?" },
-  { who: "a", t: "1:29", text: "Sí. Para ellas preparamos el risotto de campo como plato fuerte, sin costo adicional. Lo dejo anotado: 46 menús Fuego y 4 vegetarianos." },
-  { who: "c", t: "1:41", text: "Perfecto. ¿Y cómo se confirma?" },
-  { who: "a", t: "1:45", text: "El total es de 3.000 dólares con servicio e IVA incluidos. La fecha se confirma con un abono del 30 %, que son 900 dólares. ¿Le envío el link de pago a este número por WhatsApp?" },
-  { who: "c", t: "2:03", text: "Sí, por favor, a este mismo." },
-  { who: "s", t: "2:05", text: "Link de abono enviado por WhatsApp · $900,00 · vence en 48 h" },
-  { who: "s", t: "2:06", text: "Reserva EV-1219 creada en el sistema · Terraza · sáb 19 dic, 19:30 · 50 personas" },
-  { who: "a", t: "2:08", text: "Listo, Daniela. Acabo de enviarlo y la terraza queda separada a su nombre por 48 horas mientras se registra el abono. El equipo de eventos le escribirá esta semana para ver música y montaje. ¿Le ayudo con algo más?" },
-  { who: "c", t: "2:24", text: "No, eso es todo. Muchas gracias." },
-  { who: "a", t: "2:27", text: "A usted. Los esperamos el 19." },
+  { who: "a", t: "0:02", text: "TreeHouse Cumbayá, buenas tardes. ¿Le ayudo con una reserva?" },
+  { who: "c", t: "0:07", text: "Hola, buenas tardes. Sí, quiero una mesa para este sábado en la noche." },
+  { who: "a", t: "0:12", text: "Claro que sí. ¿Para cuántas personas?" },
+  { who: "c", t: "0:15", text: "Somos cuatro. A las ocho, si se puede en la terraza." },
+  { who: "s", t: "0:19", text: "Disponibilidad verificada · Terraza · sáb 12 dic, 20:00 · Mesa 14 libre para 4" },
+  { who: "a", t: "0:21", text: "Perfecto, tengo mesa en la terraza a las ocho de la noche. ¿A nombre de quién?" },
+  { who: "c", t: "0:27", text: "Daniela Paredes. Es nuestro aniversario." },
+  { who: "s", t: "0:31", text: "Reserva RS-1212 creada · Mesa 14 · Terraza · sáb 12 dic, 20:00 · 4 personas" },
+  { who: "s", t: "0:32", text: "Confirmación enviada por WhatsApp" },
+  { who: "a", t: "0:33", text: "Listo, Daniela, su mesa para cuatro queda reservada el sábado a las ocho de la noche, y anoto el aniversario. Le llega la confirmación por WhatsApp. Que tenga un lindo día." },
+  { who: "c", t: "0:44", text: "Muchas gracias, igualmente." },
 ];
 const FIELDS = [
-  { k: "Intención", v: "Evento privado · cena corporativa", at: 2 },
-  { k: "Personas", v: "50", at: 2 },
-  { k: "Contacto", v: "Daniela Paredes · Constructora Ilaló", at: 4 },
-  { k: "Fecha", v: "Sábado 19 de diciembre", at: 4 },
-  { k: "Espacio y aforo", v: "Terraza · 50 de 60 puestos", at: 5 },
-  { k: "Hora de llegada", v: "19:30", at: 7 },
-  { k: "Menú", v: "Fuego · 46 regulares + 4 vegetarianos", at: 10 },
-  { k: "Total", v: "$3.000,00 (50 × $48 + servicio e IVA)", at: 12 },
-  { k: "Abono 30 %", v: "$900,00 · link enviado", at: 14 },
+  { k: "Intención", v: "Reserva de mesa", at: 2 },
+  { k: "Fecha", v: "Sábado 12 de diciembre", at: 2 },
+  { k: "Personas", v: "4", at: 4 },
+  { k: "Hora", v: "20:00", at: 4 },
+  { k: "Zona y mesa", v: "Terraza · Mesa 14", at: 5 },
+  { k: "Nombre", v: "Daniela Paredes", at: 7 },
+  { k: "Ocasión", v: "Aniversario", at: 7 },
+  { k: "Confirmación", v: "Enviada por WhatsApp", at: 9 },
 ];
-const BOOKED_AT = 15;
+const BOOKED_AT = 8;
 
 function VoiceView({ onBooked, onLiveReservation, goFloor }) {
   const [mode, setMode] = useState("demo");
@@ -841,7 +833,7 @@ function DemoCall({ onBooked, goFloor }) {
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#13241A] text-[#F3F3F1]"><PhoneCall size={14} strokeWidth={1.6} /></span>
             <span>
               <span className="block font-semibold text-[#13241A]">Llamada entrante · +593 9•• ••• 471</span>
-              <span>{playing ? "En curso" : step >= CALL.length ? "Finalizada" : "En pausa"} · {clock} de 2:27 · atendida por el agente de reservas</span>
+              <span>{playing ? "En curso" : step >= CALL.length ? "Finalizada" : "En pausa"} · {clock} de 0:44 · atendida por el agente de reservas</span>
             </span>
           </div>
           <button onClick={replay} className="flex items-center gap-2 rounded-md border border-[#DDD6CA] bg-[#FFFFFF] px-3 py-2 text-[12.5px] font-medium text-[#13241A] transition-colors hover:bg-[#F1F4F1]">
@@ -891,13 +883,13 @@ function DemoCall({ onBooked, goFloor }) {
         <div className={`rounded-md border p-4 transition-colors duration-500 ${booked ? "border-[#13241A] bg-[#13241A] text-[#F3F3F1]" : "border-dashed border-[#DDD6CA] text-[#8A8D85]"}`}>
           {booked ? (
             <>
-              <div className="flex items-center gap-2 text-[13px] font-semibold"><CalendarDays size={15} strokeWidth={1.6} /> Reserva {EVENT.id} en el sistema</div>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#D5DCD2]">{EVENT.space} bloqueada el {EVENT.date.toLowerCase()} desde las {EVENT.time}. Cocina ya ve 46 menús Fuego y 4 vegetarianos en su plan de compras.</p>
-              <div className="mt-3 rounded bg-[#20372A] px-2.5 py-2 text-[11.5px] text-[#E6DFD3]"><span className="flex items-center gap-2 break-all"><Link2 size={13} className="shrink-0" /> pagos.treehouse.demo/abono/{EVENT.id}</span><span className="mt-0.5 block pl-[21px] text-[#D5DCD2]">Abono de {usd(EVENT.deposit)} pendiente</span></div>
+              <div className="flex items-center gap-2 text-[13px] font-semibold"><CalendarDays size={15} strokeWidth={1.6} /> Reserva {EVENT.id} confirmada</div>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#D5DCD2]">Mesa {EVENT.table} en la {EVENT.space.toLowerCase()}, {EVENT.date.toLowerCase()} a las {EVENT.time}, para {EVENT.pax} personas. El salón ya la ve en sus reservas.</p>
+              <div className="mt-3 flex items-center gap-2 rounded bg-[#20372A] px-2.5 py-2 text-[11.5px] text-[#E6DFD3]"><Check size={13} className="shrink-0" /> Confirmación enviada por WhatsApp</div>
               <button onClick={goFloor} className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[#FFFFFF] px-3 py-2 text-[12.5px] font-semibold text-[#13241A] transition-colors hover:bg-[#F1F4F1]">Ver en Salón <ArrowRight size={14} /></button>
             </>
           ) : (
-            <div className="text-[12.5px]">La reserva aparecerá aquí cuando el cliente acepte el abono.</div>
+            <div className="text-[12.5px]">La reserva aparecerá aquí cuando el agente la cree.</div>
           )}
         </div>
       </aside>

@@ -1,0 +1,42 @@
+// Servidor mínimo: guarda la API key de AssemblyAI y entrega tokens temporales al navegador.
+import "dotenv/config";
+import express from "express";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const app = express();
+const PORT = process.env.PORT || 8787;
+const TOKEN_ENDPOINT = "https://agents.assemblyai.com/v1/token";
+const hasKey = () => Boolean(process.env.ASSEMBLYAI_API_KEY?.trim());
+
+app.get("/api/health", (_req, res) => res.json({ ok: true, voiceConfigured: hasKey() }));
+
+// Cada token sirve para una sola sesión: el navegador pide uno nuevo antes de cada llamada.
+app.get("/api/voice-token", async (_req, res) => {
+  if (!hasKey()) {
+    return res.status(503).json({ error: "Falta ASSEMBLYAI_API_KEY en el archivo .env del servidor." });
+  }
+  try {
+    const params = new URLSearchParams({ expires_in_seconds: "300", max_session_duration_seconds: "900" });
+    const r = await fetch(`${TOKEN_ENDPOINT}?${params}`, {
+      headers: { Authorization: `Bearer ${process.env.ASSEMBLYAI_API_KEY.trim()}` },
+    });
+    if (!r.ok) {
+      const detail = await r.text();
+      return res.status(502).json({ error: `AssemblyAI rechazó la solicitud de token (${r.status}).`, detail: detail.slice(0, 300) });
+    }
+    const { token } = await r.json();
+    res.json({ token });
+  } catch (err) {
+    res.status(502).json({ error: `No se pudo contactar a AssemblyAI: ${err.message}` });
+  }
+});
+
+// En producción sirve el build de Vite.
+const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+app.use(express.static(dist));
+app.get("*", (_req, res) => res.sendFile(path.join(dist, "index.html"), (err) => err && res.status(404).end()));
+
+app.listen(PORT, () => {
+  console.log(`API en http://localhost:${PORT} · agente de voz ${hasKey() ? "configurado" : "SIN KEY (agrega ASSEMBLYAI_API_KEY en .env)"}`);
+});

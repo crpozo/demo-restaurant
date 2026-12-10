@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SAMPLE_RATE, VOICE_WS_URL, buildSession } from "./agentConfig.js";
+
+// Conecta el micrófono del navegador con la Voice Agent API de AssemblyAI.
+// Protocolo: session.update → session.ready → input.audio (PCM16 base64) ⇄ reply.audio, transcript.*, tool.call.
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+function base64ToFloat32(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  const out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+  return out;
+}
+
+/**
+ * @param {{ onToolCall: (name: string, args: object) => object | Promise<object> }} options
+ * onToolCall devuelve el resultado de la herramienta; se envía al agente como JSON.
+ */
+export function useVoiceAgent({ onToolCall }) {
+  const [status, setStatus] = useState("idle"); // idle | connecting | live | error
+  const [error, setError] = useState(null);
+  const [messages, setMessages] = useState([]); // { who: "a" | "c" | "s", text }
+  const [partial, setPartial] = useState("");
+  const [agentSpeaking, setAgentSpeaking] = useState(false);
+
+  const r = useRef({ ws: null, ctx: null, stream: null, worklet: null, ready: false, nextTime: 0, sources: new Set(), pendingResults: [] });
+  const toolRef = useRef(onToolCall);
+  toolRef.current = onToolCall;
+
+  const push = useCallback((who, text) => setMessages((m) => [...m, { who, text }]), []);
+
+  const stopPlayback = useCallback(() => {
+    const s = r.current;
+    s.sources.forEach((src) => { try { src.stop(); } catch { /* ya terminó */ } });
+    s.sources.clear();
+    s.nextTime = s.ctx ? s.ctx.currentTime : 0;
+    setAgentSpeaking(false);
+  }, []);
+
+  const cleanup = useCallback(() => {
+    const s = r.current;
+    s.ready = false;
+    if (s.worklet) s.worklet.port.onmessage = null;
+    s.stream?.getTracks().forEach((t) => t.stop());
+    s.sources.forEach((src) => { try { src.stop(); } catch { /* noop */ } });
+    s.sources.clear();
+    s.ctx?.close().catch(() => {});
+    if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
+    Object.assign(s, { ws: null, ctx: null, stream: null, worklet: null, pendingResults: [] });
+    setPartial("");
+    setAgentSpeaking(false);
+  }, []);
+
+  const fail = useCallback((message) => { setError(message); setStatus("error"); cleanup(); }, [cleanup]);
+
+  const play = useCallback((b64) => {
+    const s = r.current;
+    if (!s.ctx) return;
+    const floats = base64ToFloat32(b64);
+    if (!floats.length) return;
+    const buf = s.ctx.createBuffer(1, floats.length, SAMPLE_RATE);
+    buf.getChannelData(0).set(floats);
+    const src = s.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(s.ctx.destination);
+    s.nextTime = Math.max(s.nextTime, s.ctx.currentTime);
+    src.start(s.nextTime);
+    s.nextTime += buf.duration;
+    s.sources.add(src);
+    src.onended = () => { s.sources.delete(src); if (!s.sources.size) setAgentSpeaking(false); };
+    setAgentSpeaking(true);
+  }, []);
+
+  const handle = useCallback(async (msg) => {
+    const s = r.current;
+    switch (msg.type) {
+      case "session.ready": s.ready = true; setStatus("live"); break;
+      case "input.speech.started": stopPlayback(); break; // el cliente interrumpe
+      case "transcript.user.delta": setPartial((p) => p + (msg.delta || "")); break;
+      case "transcript.user": setPartial(""); if (msg.text) push("c", msg.text); break;
+      case "reply.audio": play(msg.data); break;
+      case "transcript.agent": if (msg.text) push("a", msg.text); break;
+      case "tool.call": {
+        let result, isError = false;
+        try { result = await toolRef.current(msg.name, msg.arguments || {}); }
+        catch (e) { result = { error: e.message }; isError = true; }
+        s.pendingResults.push({ type: "tool.result", call_id: msg.call_id, result: JSON.stringify(result), is_error: isError });
+        break;
+      }
+      case "reply.done": {
+        if (msg.status === "interrupted") stopPlayback();
+        // Los resultados de herramientas se envían al cerrar la respuesta que las pidió.
+        const out = s.pendingResults.splice(0);
+        out.forEach((m) => s.ws?.readyState === WebSocket.OPEN && s.ws.send(JSON.stringify(m)));
+        break;
+      }
+      case "session.error":
+      case "error": fail(`${msg.message || "Error de sesión"}${msg.error_code ? ` (${msg.error_code})` : ""}`); break;
+      case "session.ended": setStatus("idle"); cleanup(); break;
+      default: break;
+    }
+  }, [cleanup, fail, play, push, stopPlayback]);
+
+  const start = useCallback(async () => {
+    if (status === "connecting" || status === "live") return;
+    setError(null); setMessages([]); setPartial(""); setStatus("connecting");
+    const s = r.current;
+    try {
+      const tr = await fetch("/api/voice-token");
+      const body = await tr.json().catch(() => ({}));
+      if (!tr.ok) throw new Error(body.error || `El servidor no entregó el token (${tr.status}).`);
+
+      s.ctx = new AudioContext(); // frecuencia del dispositivo; el worklet baja a 24 kHz
+      await s.ctx.resume();
+      await s.ctx.audioWorklet.addModule("/pcm-capture.js");
+      try {
+        s.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false } });
+      } catch {
+        throw new Error("No hay acceso al micrófono. Permítelo en el navegador y vuelve a intentar.");
+      }
+      const source = s.ctx.createMediaStreamSource(s.stream);
+      s.worklet = new AudioWorkletNode(s.ctx, "pcm-capture", { processorOptions: { inputRate: s.ctx.sampleRate, targetRate: SAMPLE_RATE } });
+      s.worklet.port.onmessage = (e) => {
+        if (!s.ready || s.ws?.readyState !== WebSocket.OPEN) return;
+        s.ws.send(JSON.stringify({ type: "input.audio", audio: bytesToBase64(new Uint8Array(e.data)) }));
+      };
+      source.connect(s.worklet); // solo captura: el micrófono no va a los parlantes
+
+      const url = new URL(VOICE_WS_URL);
+      url.searchParams.set("token", body.token);
+      const ws = new WebSocket(url);
+      s.ws = ws;
+      ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session.update", session: buildSession() })));
+      ws.addEventListener("message", (ev) => { try { handle(JSON.parse(ev.data)); } catch { /* frame no JSON */ } });
+      ws.addEventListener("error", () => fail("No se pudo abrir la conexión con AssemblyAI."));
+      ws.addEventListener("close", (ev) => {
+        if (r.current.ws !== ws) return;
+        if (ev.code !== 1000 && ev.code !== 1005) setError((prev) => prev || `La llamada se cerró (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}).`);
+        setStatus((st) => (st === "error" ? st : ev.code === 1000 || ev.code === 1005 ? "idle" : "error"));
+        cleanup();
+      });
+    } catch (e) {
+      fail(e.message);
+    }
+  }, [cleanup, fail, handle, status]);
+
+  const stop = useCallback(() => {
+    const s = r.current;
+    if (s.ws?.readyState === WebSocket.OPEN) {
+      s.ready = false;
+      s.ws.send(JSON.stringify({ type: "session.end" })); // el servidor responde session.ended y cierra
+      setTimeout(() => { if (r.current.ws === s.ws) { setStatus("idle"); cleanup(); } }, 1500);
+    } else { setStatus("idle"); cleanup(); }
+  }, [cleanup]);
+
+  // Cierra la sesión al salir de la vista o de la pestaña, para no pagar la ventana de reconexión.
+  useEffect(() => {
+    const end = () => { const ws = r.current.ws; if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "session.end" })); };
+    window.addEventListener("pagehide", end);
+    return () => { window.removeEventListener("pagehide", end); end(); cleanup(); };
+  }, [cleanup]);
+
+  return { status, error, messages, partial, agentSpeaking, start, stop, note: (text) => push("s", text) };
+}

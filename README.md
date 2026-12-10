@@ -1,0 +1,36 @@
+# TreeHouse OS · demo
+
+Prototipo de sistema operativo para restaurante hecho para TreeHouse Cumbayá. Todos los datos son de demostración.
+
+- **Salón y cuentas:** plano de mesas, grupos en espera, cuentas y órdenes.
+- **Insights y backoffice:** demanda prevista frente a personal, mermas por cámara y P&L.
+- **Agente de voz:** llamada en vivo con el micrófono usando la [Voice Agent API de AssemblyAI](https://www.assemblyai.com/docs/voice-agents/voice-agent-api), más una llamada de ejemplo grabada.
+
+## Puesta en marcha
+
+Requiere Node 20 o superior.
+
+```bash
+npm install
+cp .env.example .env      # pega tu ASSEMBLYAI_API_KEY en .env
+npm run dev               # web en http://localhost:5173 · API en http://localhost:8787
+```
+
+Abre la vista **Agente**, pulsa **Iniciar llamada** y permite el micrófono. Usa audífonos para que el agente no se escuche a sí mismo.
+
+Para un despliegue simple: `npm run build && npm start` sirve la web y la API desde el mismo puerto.
+
+## Cómo funciona la voz
+
+1. El navegador pide un token temporal a `GET /api/voice-token`. La API key vive solo en el servidor (`server/index.js`).
+2. Con ese token abre un WebSocket a `wss://agents.assemblyai.com/v1/ws` y envía `session.update` con el prompt, el saludo, la voz y las herramientas.
+3. El micrófono se envía como PCM16 a 24 kHz (`public/pcm-capture.js`) y el audio del agente se reproduce al llegar (`src/voice/useVoiceAgent.js`).
+4. Cuando el agente llama una herramienta, `src/voice/LiveCall.jsx` la resuelve contra los datos de la demo y crea la reserva, que aparece en **Salón > Reservas > Eventos privados**.
+
+AssemblyAI pone la transcripción, el modelo de lenguaje y la voz en una sola conexión, así que no hace falta otra key.
+
+## Qué ajustar
+
+Todo lo que el agente sabe está en `src/voice/agentConfig.js`: prompt, saludo, voz (`lola`), aforos, menús de grupo y porcentaje de abono.
+
+Los aforos, los precios de los menús de grupo y el abono del 30 % son supuestos de la demo. El envío del link de abono por WhatsApp está simulado.

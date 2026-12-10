@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   ArrowRight, BarChart3, CalendarDays, Camera, Check, Clock, LayoutGrid, Link2, Minus,
-  PhoneCall, Play, Plus, Receipt, RotateCcw, Send, ShieldCheck, Users, X,
+  PhoneCall, Play, Plus, Receipt, RotateCcw, Send, Users, X,
 } from "lucide-react";
 import {
   Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import CamerasView from "./CamerasView.jsx";
 import LiveCall from "./voice/LiveCall.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
 
@@ -89,6 +90,7 @@ const EVENT = { id: "EV-1219", date: "Sáb 19 dic", time: "19:30", name: "Constr
 const NAV = [
   { id: "floor", label: "Salón", title: "Salón y cuentas", icon: LayoutGrid },
   { id: "insights", label: "Insights", title: "Insights y backoffice", icon: BarChart3 },
+  { id: "cameras", label: "Cámaras", title: "Cámaras y preparación", icon: Camera },
   { id: "voice", label: "Agente", title: "Agente de voz", icon: PhoneCall },
 ];
 
@@ -153,6 +155,7 @@ export default function TreeHouseOS() {
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
                 {activeTab === "floor" && <FloorView events={events} />}
                 {activeTab === "insights" && <InsightsView />}
+                {activeTab === "cameras" && <CamerasView now={now} />}
                 {activeTab === "voice" && <VoiceView onBooked={setEventBooked} onLiveReservation={(r) => setLiveEvents((l) => [r, ...l])} goFloor={() => setActiveTab("floor")} />}
               </motion.div>
             </AnimatePresence>
@@ -704,60 +707,11 @@ function InsightsView() {
               </tbody>
             </table>
             <p className="mt-4 border-t border-[#EEE7DA] pt-3 text-[12px] leading-relaxed text-[#5C6059]">
-              El costo de alimentos sube 1,4 puntos frente al miércoles pasado. La causa principal es la merma de proteína en parrilla que registró la cámara de descarte.
+              El costo de alimentos sube 1,4 puntos frente al miércoles pasado. La causa principal es la merma de proteína en parrilla que registró la cámara de descarte (ver Cámaras).
             </p>
           </Card>
         </div>
 
-        {/* Computer vision */}
-        <Card>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>Visión por computadora · control de mermas</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6B6F68]">Lectura de las cámaras de cocina y salón. Solo se guardan conteos y pesos estimados.</p>
-            </div>
-            <span className="flex items-center gap-1.5 text-[11.5px] text-[#5C6059]"><ShieldCheck size={14} strokeWidth={1.6} /> Rostros anonimizados en el dispositivo · sin grabación</span>
-          </div>
-          <div className="mt-4 grid gap-5 lg:grid-cols-[1.1fr_1fr_1fr]">
-            <KitchenFeed />
-            <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[#E3DACA] bg-[#E3DACA]">
-                <Stat k="Comida desperdiciada hoy" v={usd(86.4)} sub="5,3 kg · 12 % menos que el promedio" />
-                <Stat k="Ocupación en tiempo real" v="47 personas" sub="41 en sala · 6 en cocina" />
-              </div>
-              <div>
-                <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">Merma por producto</div>
-                <ul className="flex flex-col gap-2 text-[12.5px]">
-                  {[["Bife de chorizo", 1.2, 31.2], ["Papas y guarniciones", 2.1, 22.4], ["Salmón", 0.4, 14.8], ["Pan de hamburguesa", 0.9, 9.6], ["Hojas y vegetales", 0.7, 8.4]].map(([n, kg, v]) => (
-                    <li key={n} className="grid grid-cols-[1fr_52px_56px] items-center gap-2">
-                      <span className="min-w-0">
-                        <span className="block truncate">{n}</span>
-                        <span className="mt-1 block h-1 rounded bg-[#EEE7DA]"><span className="block h-1 rounded bg-[#B5745A]" style={{ width: `${(v / 31.2) * 100}%`, opacity: 0.75 }} /></span>
-                      </span>
-                      <span className="text-right text-[#6B6F68]">{String(kg).replace(".", ",")} kg</span>
-                      <span className="text-right">{usd(v)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-            <div>
-              <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">Preparación sugerida · turno de cena</div>
-              <table className="w-full text-[12.5px]">
-                <tbody>
-                  {[["Bife de chorizo", "18 porciones", -4], ["Picanha Angus", "9 porciones", 2], ["Tomahawk", "7 piezas", 0], ["Salmón al grill", "11 porciones", -2], ["Base de risotto", "14 porciones", 3], ["Gyozas de cangrejo", "22 unidades", 0]].map(([n, q, d]) => (
-                    <tr key={n} className="border-t border-[#EEE7DA] first:border-0">
-                      <td className="py-2">{n}</td>
-                      <td className="py-2 text-right font-semibold text-[#2B372D]">{q}</td>
-                      <td className="w-[74px] py-2 text-right text-[11.5px] text-[#6B6F68]">{d === 0 ? "igual" : `${d > 0 ? "+" : "−"}${Math.abs(d)} vs. hab.`}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="mt-3 text-[12px] leading-relaxed text-[#5C6059]">Basado en 86 cubiertos previstos, 6 reservas confirmadas y lo descartado en los últimos cuatro miércoles.</p>
-            </div>
-          </div>
-        </Card>
       </div>
     </div>
   );
@@ -772,34 +726,6 @@ const Stat = ({ k, v, sub }) => (
     <div className="text-[11.5px] text-[#6B6F68]">{sub}</div>
   </div>
 );
-
-function KitchenFeed() {
-  const people = [[92, 96, "P-01"], [226, 84, "P-02"], [318, 168, "P-03"]];
-  return (
-    <figure className="overflow-hidden rounded-md bg-[#151816]">
-      <svg viewBox="0 0 440 250" className="block w-full" role="img" aria-label="Vista simulada de la cámara de cocina con personas anonimizadas y detección de descarte">
-        <rect width="440" height="250" fill="#151816" />
-        {[["Parrilla", 24, 26, 130, 40], ["Línea fría", 174, 26, 120, 40], ["Pase", 314, 26, 102, 40], ["Descarte", 24, 186, 96, 44]].map(([n, x, y, w, h]) => (
-          <g key={n}><rect x={x} y={y} width={w} height={h} rx="4" fill="#2B372D" stroke="#3A473C" /><text x={x + 8} y={y + 16} fontSize="9.5" fill="#6F8177" letterSpacing="1">{n.toUpperCase()}</text></g>
-        ))}
-        {people.map(([x, y, id]) => (
-          <g key={id} transform={`translate(${x} ${y})`}>
-            <ellipse cx="0" cy="26" rx="17" ry="24" fill="#425244" />
-            {[[-8, -16], [0, -16], [-8, -8], [0, -8]].map(([dx, dy], i) => <rect key={i} x={dx} y={dy} width="8" height="8" fill={i % 3 ? "#56605A" : "#6F8177"} />)}
-            <rect x="-24" y="-22" width="48" height="76" fill="none" stroke="#8FA096" strokeDasharray="3 3" />
-            <text x="-24" y="-27" fontSize="9" fill="#A9B4AD">{id} · anónimo</text>
-          </g>
-        ))}
-        <rect x="18" y="178" width="108" height="58" fill="none" stroke="#BFA067" strokeWidth="1.5" />
-        <rect x="126" y="190" width="150" height="34" rx="3" fill="#1F2620" stroke="#BFA067" />
-        <text x="136" y="204" fontSize="10" fill="#D9BF8C">Descarte detectado · 19:42</text>
-        <text x="136" y="217" fontSize="10" fill="#E8E4D9">Bife de chorizo · 0,3 kg · $7,80</text>
-        <text x="428" y="240" fontSize="9" fill="#6F8177" textAnchor="end">CAM 02 · COCINA · SIMULACIÓN</text>
-      </svg>
-      <figcaption className="flex items-center gap-2 border-t border-[#3A473C] px-3 py-2 text-[11.5px] text-[#A9B4AD]"><Camera size={13} strokeWidth={1.6} /> 3 personas en línea · 1 evento de descarte en los últimos 10 min</figcaption>
-    </figure>
-  );
-}
 
 /* ───────────── Vista 3 · Agente de voz ───────────── */
 const CALL = [

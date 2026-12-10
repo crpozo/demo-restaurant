@@ -2,7 +2,10 @@
 // Todo lo que el agente "sabe" del restaurante vive aquí: cámbialo sin tocar el resto del código.
 
 export const VOICE_WS_URL = "wss://agents.assemblyai.com/v1/ws";
-export const VOICE = "lola"; // voz en español; ver docs de AssemblyAI > Voice Agent API > Voices
+// "lola" es la única voz en español de AssemblyAI (dic. 2026); no hay variante latina neutra.
+export const VOICE = "lola";
+// Pausa del cliente (ms) que el agente espera antes de responder. Súbelos si aún responde muy pronto.
+export const TURN_DETECTION = { min_silence: 900, max_silence: 2600 };
 export const SAMPLE_RATE = 24000;
 // Dónde vive el servidor de tokens. Vacío = mismo origen (npm run dev / npm start).
 // En GitHub Pages no hay servidor: define VITE_API_BASE con la URL del backend desplegado.
@@ -34,7 +37,7 @@ export function buildSystemPrompt(now = new Date()) {
   const espacios = Object.entries(SPACES).map(([n, s]) => `${n}: hasta ${s.capacidad} personas sentadas`).join("; ");
   return `Eres el asistente virtual de reservas de TreeHouse Cumbayá, un restaurante, bar y espacio de eventos en la avenida Francisco de Orellana, Cumbayá, Ecuador. Atiendes llamadas telefónicas. Hoy es ${hoy}.
 
-Cómo hablas: en español de Ecuador, de usted, cálido y breve. Una o dos frases por turno y una sola pregunta a la vez. Sin listas, sin símbolos y sin leer números de identificación carácter por carácter salvo que te lo pidan. Di los precios en palabras, por ejemplo "cuarenta y ocho dólares por persona". Si el cliente pregunta si habla con una persona, di que eres un asistente virtual.
+Cómo hablas: en español neutro de Ecuador, de usted, cálido, pausado y claro. Usa "usted" y "ustedes"; nunca "vos", "vosotros" ni modismos de Argentina o de España. Frases cortas, con palabras sencillas y una pausa natural entre ideas. Una o dos frases por turno y una sola pregunta a la vez. Sin listas, sin símbolos y sin leer números de identificación carácter por carácter salvo que te lo pidan. Di los precios en palabras, por ejemplo "cuarenta y ocho dólares por persona". Si el cliente pregunta si habla con una persona, di que eres un asistente virtual.
 
 Tu trabajo: tomar reservas de eventos privados y de mesas. Para un evento necesitas, en este orden: nombre de quien reserva (y empresa si aplica), fecha, número de personas, hora de llegada y menú. Horario de atención: miércoles a sábado de 12:30 a 02:00 y domingo de 12:30 a 18:00; lunes y martes cerrado.
 
@@ -102,7 +105,13 @@ export function buildSession() {
   return {
     system_prompt: buildSystemPrompt(),
     greeting: GREETING,
-    input: { format: { encoding: "audio/pcm" }, language_codes: ["es"], keyterms: KEYTERMS },
+    input: {
+      format: { encoding: "audio/pcm" },
+      language_codes: ["es"],
+      keyterms: KEYTERMS,
+      // Espera un poco más de silencio antes de responder, para no pisar al cliente.
+      turn_detection: TURN_DETECTION,
+    },
     output: { voice: VOICE, format: { encoding: "audio/pcm" } },
     tools: TOOLS,
   };

@@ -8,6 +8,7 @@ import {
   Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import LiveCall from "./voice/LiveCall.jsx";
+import { API_BASE } from "./voice/agentConfig.js";
 
 /* TreeHouse OS — prototipo de demostración. Todos los datos son de prueba.
    Paleta tomada de las cartas de TreeHouse: verde salvia #425244 · crema #FCF9F4 · beige #E0D2BC · cobre #98673D · tinta #1B1F1B */
@@ -838,7 +839,7 @@ function VoiceView({ onBooked, onLiveReservation, goFloor }) {
   const [mode, setMode] = useState("demo");
   const [configured, setConfigured] = useState(null); // null: sin servidor · false: falta la key · true: listo
   useEffect(() => {
-    fetch("/api/health").then((r) => r.json()).then((h) => { setConfigured(Boolean(h.voiceConfigured)); if (h.voiceConfigured) setMode("live"); }).catch(() => setConfigured(null));
+    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => { setConfigured(Boolean(h.voiceConfigured)); if (h.voiceConfigured) setMode("live"); }).catch(() => setConfigured(null));
   }, []);
   return (
     <div className="flex h-full flex-col">
@@ -850,7 +851,7 @@ function VoiceView({ onBooked, onLiveReservation, goFloor }) {
           ))}
         </div>
         <span className="text-[12px] text-[#6B6F68]">
-          {configured === true ? "AssemblyAI conectado: habla con el agente desde el micrófono." : configured === false ? "Falta ASSEMBLYAI_API_KEY en el servidor para la llamada en vivo." : "La llamada en vivo necesita el servidor del repositorio (npm run dev)."}
+          {configured === true ? "AssemblyAI conectado: habla con el agente desde el micrófono." : configured === false ? "Falta ASSEMBLYAI_API_KEY en el servidor para la llamada en vivo." : "La llamada en vivo necesita el servidor de tokens; esta página no lo tiene conectado."}
         </span>
       </div>
       <div className="min-h-0 flex-1">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SAMPLE_RATE, VOICE_WS_URL, buildSession } from "./agentConfig.js";
+import { API_BASE, SAMPLE_RATE, VOICE_WS_URL, buildSession } from "./agentConfig.js";
 
 // Conecta el micrófono del navegador con la Voice Agent API de AssemblyAI.
 // Protocolo: session.update → session.ready → input.audio (PCM16 base64) ⇄ reply.audio, transcript.*, tool.call.
@@ -113,13 +113,13 @@ export function useVoiceAgent({ onToolCall }) {
     setError(null); setMessages([]); setPartial(""); setStatus("connecting");
     const s = r.current;
     try {
-      const tr = await fetch("/api/voice-token");
+      const tr = await fetch(`${API_BASE}/api/voice-token`);
       const body = await tr.json().catch(() => ({}));
       if (!tr.ok) throw new Error(body.error || `El servidor no entregó el token (${tr.status}).`);
 
       s.ctx = new AudioContext(); // frecuencia del dispositivo; el worklet baja a 24 kHz
       await s.ctx.resume();
-      await s.ctx.audioWorklet.addModule("/pcm-capture.js");
+      await s.ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-capture.js`);
       try {
         s.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false } });
       } catch {

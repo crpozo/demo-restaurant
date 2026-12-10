@@ -4,6 +4,9 @@
 export const VOICE_WS_URL = "wss://agents.assemblyai.com/v1/ws";
 export const VOICE = "lola"; // voz en español; ver docs de AssemblyAI > Voice Agent API > Voices
 export const SAMPLE_RATE = 24000;
+// Dónde vive el servidor de tokens. Vacío = mismo origen (npm run dev / npm start).
+// En GitHub Pages no hay servidor: define VITE_API_BASE con la URL del backend desplegado.
+export const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 
 // SUPUESTOS DE DEMO: confirmar con TreeHouse antes de mostrarlos como reales.
 export const SPACES = {

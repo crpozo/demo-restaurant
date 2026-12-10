@@ -20,6 +20,12 @@ Abre la vista **Agente**, pulsa **Iniciar llamada** y permite el micrófono. Usa
 
 Para un despliegue simple: `npm run build && npm start` sirve la web y la API desde el mismo puerto.
 
+## GitHub Pages
+
+Cada push a `main` publica la web en https://crpozo.github.io/demo-restaurant/ (`.github/workflows/pages.yml`).
+
+Pages solo sirve archivos estáticos, así que ahí no corre el servidor de tokens y la key no puede ir en el navegador. Para la llamada en vivo desde Pages, despliega `server/index.js` en un servicio con Node (Lambda, Render, Railway, etc.) con `ASSEMBLYAI_API_KEY` como variable de entorno, y guarda su URL en el repositorio como variable de Actions `VITE_API_BASE` (Settings > Secrets and variables > Actions > Variables). Sin esa variable, Pages muestra la llamada de ejemplo.
+
 ## Cómo funciona la voz
 
 1. El navegador pide un token temporal a `GET /api/voice-token`. La API key vive solo en el servidor (`server/index.js`).

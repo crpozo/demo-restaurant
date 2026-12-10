@@ -9,6 +9,17 @@ const PORT = process.env.PORT || 8787;
 const TOKEN_ENDPOINT = "https://agents.assemblyai.com/v1/token";
 const hasKey = () => Boolean(process.env.ASSEMBLYAI_API_KEY?.trim());
 
+// Permite que la web alojada en otro dominio (p. ej. GitHub Pages) pida tokens a este servidor.
+const ALLOWED = (process.env.ALLOWED_ORIGINS || "https://crpozo.github.io").split(",").map((o) => o.trim());
+app.use("/api", (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED.includes(origin)) {
+    res.set({ "Access-Control-Allow-Origin": origin, Vary: "Origin", "Access-Control-Allow-Methods": "GET" });
+  }
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
 app.get("/api/health", (_req, res) => res.json({ ok: true, voiceConfigured: hasKey() }));
 
 // Cada token sirve para una sola sesión: el navegador pide uno nuevo antes de cada llamada.

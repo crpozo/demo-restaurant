@@ -119,7 +119,7 @@ export default function TreeHouseOS() {
         .th-root button:focus-visible, .th-root [role="button"]:focus-visible { outline: 2px solid #9C5F43; outline-offset: 2px; }
         .th-scroll::-webkit-scrollbar { width: 8px; height: 8px; } .th-scroll::-webkit-scrollbar-thumb { background: rgba(19,36,26,.25); border-radius: 8px; }
       `}</style>
-      <div className="th-root flex h-full min-h-[560px] w-full flex-col bg-[#F3F3F1] text-[#13241A]">
+      <div className="th-root flex h-full min-h-[560px] w-full flex-col bg-white text-[#13241A]">
         {/* Encabezado, con la estructura del sitio de TreeHouse: marca, navegación y acción */}
         <header className="relative z-20 flex shrink-0 flex-wrap items-center gap-x-8 gap-y-1 bg-white px-4 py-2 shadow-[0_2px_10px_rgba(0,0,0,0.12)] sm:px-8 lg:px-12">
           <div className="flex flex-col items-center leading-none" title="TreeHouse Cumbayá">
@@ -256,7 +256,7 @@ function FloorView({ events }) {
                   <SideLabel className="mt-5">Eventos privados</SideLabel>
                   <div className="flex flex-col gap-2">
                     {events.map((ev) => (
-                      <div key={ev.id} className="rounded-md border border-[#D3D9D3] bg-[#F1F4F1] p-3">
+                      <div key={ev.id} className="rounded-md border border-[#D3D9D3] bg-white p-3">
                         <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="font-semibold text-[#13241A]">{ev.date} · {ev.time}</span><span className="shrink-0 text-[11px] text-[#6C7067]">{ev.id}</span></div>
                         <div className="mt-1 text-[13px]">{ev.name}</div>
                         <div className="text-[11.5px] text-[#6C7067]">{ev.pax} pers. · {ev.space} · {ev.menu}</div>
@@ -339,7 +339,7 @@ function FloorView({ events }) {
               <TableShape key={t.id} t={t} selected={t.id === selected} now={now} mode={seatingParty ? (fits(t) ? "target" : "dim") : null} onSelect={() => pickTable(t)} />
             ))}
             {/* Entrada: los grupos que esperan mesa, una figura por persona */}
-            <rect x="30" y="630" width="900" height="112" rx="10" fill="#FBF3EE" stroke="#E3C4B2" strokeDasharray="5 6" />
+            <rect x="30" y="630" width="900" height="112" rx="10" fill="#FFFFFF" stroke="#E3C4B2" strokeDasharray="5 6" />
             <text x="48" y="654" fill="#9C5F43" fontSize="12" letterSpacing="1.5">ENTRADA · ESPERANDO MESA</text>
             <text x="912" y="654" fill="#8A8D83" fontSize="12" textAnchor="end">{waiting.length} grupos · {waiting.reduce((n, w) => n + w.pax, 0)} personas</text>
             {waiting.length === 0 && <text x="480" y="700" fill="#8A8D83" fontSize="13" textAnchor="middle">Nadie espera mesa en este momento</text>}
@@ -702,7 +702,7 @@ function InsightsView() {
             <div className="mt-4 grid gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-[auto_auto_1fr]">
               <Stat k="Horas programadas" v={`${prog} h`} sub={`Recomendadas ${rec} h`} />
               <Stat k="Riesgo de hora extra" v={`${under} h`} sub={`${over} h sobran en horas valle`} />
-              <div className="bg-[#F1F4F1] px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
+              <div className="bg-white px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
                 <b className="font-semibold text-[#13241A]">Ajuste sugerido.</b>{" "}
                 {under > 0
                   ? <>A las {worstOver.h} sobran {ppl(worstOver.programado - worstOver.recomendado)} y a las {worstUnder.h} {worstUnder.recomendado - worstUnder.programado === 1 ? "falta" : "faltan"} {ppl(worstUnder.recomendado - worstUnder.programado)}. Retrasar entradas cubre el pico sin horas extra, y recortar el resto del valle ahorra cerca de {usd0(Math.max(0, over - under) * 4.1 + under * 6.4)} en el día.</>

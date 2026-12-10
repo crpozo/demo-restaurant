@@ -263,7 +263,7 @@ export default function CamerasView({ now }) {
                 <Stat k="Cubiertos previstos" v={service.covers} sub={`${service.reservas} reservas`} />
                 <Stat k="Merma evitada" v={usd(service.ahorro)} sub="estimado del servicio" />
               </div>
-              <div className="bg-[#F1F4F1] px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
+              <div className="bg-white px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
                 <b className="font-semibold text-[#13241A]">En qué se basa.</b> {service.basis}
               </div>
             </div>

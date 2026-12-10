@@ -62,8 +62,8 @@ const SERVICES = [
   },
 ];
 
-const Card = ({ children }) => <section className="rounded-lg border border-[#E3DACA] bg-[#FCF9F4] p-5">{children}</section>;
-const CardTitle = ({ children }) => <h2 className="th-display text-[22px] text-[#2B372D]">{children}</h2>;
+const Card = ({ children }) => <section className="rounded-lg border border-[#E4E4E0] bg-[#FFFFFF] p-5">{children}</section>;
+const CardTitle = ({ children }) => <h2 className="th-display text-[22px] text-[#13241A]">{children}</h2>;
 const Label = ({ children }) => <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">{children}</div>;
 const Privacy = () => (
   <span className="flex items-center gap-1.5 text-[11.5px] text-[#5C6059]"><ShieldCheck size={14} strokeWidth={1.6} /> Rostros anonimizados en el dispositivo · sin grabación</span>
@@ -78,13 +78,16 @@ export default function CamerasView({ now }) {
     const t = setInterval(() => setTick((n) => n + 1), 4000);
     return () => clearInterval(t);
   }, []);
-  const inRoom = open ? Math.max(4, Math.round(EXPECTED[hourIx] * 0.94) + [0, 1, 2, 1, 0, -1][tick % 6]) : 0;
-  const kitchen = open ? 6 : 0;
+  // Nunca baja de las personas que se ven en las fotos de las cámaras, para que el conteo coincida con la imagen.
+  const inFrame = ROOM_CAMS.reduce((n, c) => n + c.people.length, 0);
+  const inRoom = open ? Math.max(inFrame, Math.round(EXPECTED[hourIx] * 0.94)) + [0, 1, 2, 1, 0, 1][tick % 6] : 0;
+  const kitchen = open ? KITCHEN_CAM.people.length : 0;
   const zones = useMemo(() => {
-    const counts = ZONES.map(([, share]) => Math.floor(inRoom * share));
+    const extra = Math.max(0, inRoom - inFrame);
+    const counts = ZONES.map(([, share], i) => (open ? ROOM_CAMS[i].people.length : 0) + Math.floor(extra * share));
     counts[0] += inRoom - counts.reduce((a, b) => a + b, 0); // el resto va a la terraza
     return ZONES.map(([name, , cap], i) => ({ name, cap, n: counts[i] }));
-  }, [inRoom]);
+  }, [inRoom, open]);
   const chart = useMemo(() => HOURS.map((h, i) => ({
     h: `${String(h).padStart(2, "0")}h`,
     previsto: EXPECTED[i],
@@ -106,12 +109,12 @@ export default function CamerasView({ now }) {
   return (
     <div className="th-scroll h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1180px] flex-col gap-5 p-5">
-        <section aria-label="Lectura de cámaras en tiempo real" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#E3DACA] bg-[#E3DACA] lg:grid-cols-4">
+        <section aria-label="Lectura de cámaras en tiempo real" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] lg:grid-cols-4">
           {kpis.map((x) => (
-            <div key={x.k} className="bg-[#FCF9F4] px-5 py-4">
-              <div className="text-[12px] text-[#6B6F68]">{x.k}</div>
-              <div className="th-display mt-1 text-[34px] leading-none text-[#2B372D]" style={{ fontVariantNumeric: "tabular-nums lining-nums" }}>{x.v}</div>
-              <div className="mt-2 text-[11.5px] text-[#6B6F68]">{x.note}</div>
+            <div key={x.k} className="bg-[#FFFFFF] px-5 py-4">
+              <div className="text-[12px] text-[#6A6F6A]">{x.k}</div>
+              <div className="th-display mt-1 text-[34px] leading-none text-[#13241A]" style={{ fontVariantNumeric: "tabular-nums lining-nums" }}>{x.v}</div>
+              <div className="mt-2 text-[11.5px] text-[#6A6F6A]">{x.note}</div>
             </div>
           ))}
         </section>
@@ -121,41 +124,41 @@ export default function CamerasView({ now }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>Personas en el restaurante</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6B6F68]">Las cámaras de sala cuentan quién entra, quién sale y cuántas personas hay por zona. Solo se guardan los conteos.</p>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Las cámaras de sala cuentan quién entra, quién sale y cuántas personas hay por zona. Solo se guardan los conteos.</p>
             </div>
             <Privacy />
           </div>
           <div className="mt-4 grid gap-5 lg:grid-cols-[1.1fr_0.8fr_1.3fr]">
-            <RoomFeed zones={zones} />
+            <RoomFeed zones={zones} open={open} />
             <div>
               <Label>Por zona · ahora</Label>
               <ul className="flex flex-col gap-3 text-[12.5px]">
                 {zones.map((z) => (
                   <li key={z.name}>
-                    <div className="flex items-baseline justify-between"><span>{z.name}</span><span className="text-[#6B6F68]"><b className="font-semibold text-[#2B372D]">{z.n}</b> de {z.cap}</span></div>
-                    <div className="mt-1 h-1.5 rounded bg-[#EEE7DA]"><div className="h-1.5 rounded bg-[#8FA590] transition-[width] duration-700" style={{ width: `${Math.min(100, (z.n / z.cap) * 100)}%` }} /></div>
+                    <div className="flex items-baseline justify-between"><span>{z.name}</span><span className="text-[#6A6F6A]"><b className="font-semibold text-[#13241A]">{z.n}</b> de {z.cap}</span></div>
+                    <div className="mt-1 h-1.5 rounded bg-[#EEEEEA]"><div className="h-1.5 rounded bg-[#8FA590] transition-[width] duration-700" style={{ width: `${Math.min(100, (z.n / z.cap) * 100)}%` }} /></div>
                   </li>
                 ))}
-                <li className="flex items-baseline justify-between border-t border-[#EEE7DA] pt-3"><span>Cocina</span><span className="text-[#6B6F68]"><b className="font-semibold text-[#2B372D]">{kitchen}</b> en línea</span></li>
+                <li className="flex items-baseline justify-between border-t border-[#EEEEEA] pt-3"><span>Cocina</span><span className="text-[#6A6F6A]"><b className="font-semibold text-[#13241A]">{kitchen}</b> en línea</span></li>
               </ul>
               <p className="mt-3 text-[12px] leading-relaxed text-[#5C6059]">El conteo alimenta el pronóstico de demanda y avisa al anfitrión cuando una zona pasa del 90 % de su aforo.</p>
             </div>
             <div>
               <Label>Personas en sala por hora</Label>
               <div className="mb-1 flex gap-x-5 text-[11.5px] text-[#5C6059]">
-                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-[#DDD0B8]" />Previsto</span>
-                <span className="flex items-center gap-1.5"><i className="h-0.5 w-4 bg-[#425244]" />Contado por cámara</span>
+                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-[#DDD6CA]" />Previsto</span>
+                <span className="flex items-center gap-1.5"><i className="h-0.5 w-4 bg-[#13241A]" />Contado por cámara</span>
               </div>
               <div className="h-[190px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={chart} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
-                    <CartesianGrid vertical={false} stroke="#EEE7DA" />
-                    <XAxis dataKey="h" tickLine={false} axisLine={{ stroke: "#D9CFBB" }} tick={{ fill: "#6B6F68", fontSize: 10.5 }} interval={1} />
-                    <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} tick={{ fill: "#6B6F68", fontSize: 11 }} />
-                    <Tooltip cursor={{ fill: "rgba(26,46,37,.05)" }} contentStyle={{ background: "#FCF9F4", border: "1px solid #D9CFBB", borderRadius: 6, fontSize: 12, boxShadow: "none" }}
+                    <CartesianGrid vertical={false} stroke="#EEEEEA" />
+                    <XAxis dataKey="h" tickLine={false} axisLine={{ stroke: "#D9D9D4" }} tick={{ fill: "#6A6F6A", fontSize: 10.5 }} interval={1} />
+                    <YAxis width={28} tickLine={false} axisLine={false} allowDecimals={false} tick={{ fill: "#6A6F6A", fontSize: 11 }} />
+                    <Tooltip cursor={{ fill: "rgba(26,46,37,.05)" }} contentStyle={{ background: "#FFFFFF", border: "1px solid #D9D9D4", borderRadius: 6, fontSize: 12, boxShadow: "none" }}
                       formatter={(v, n) => [`${v} personas`, n === "previsto" ? "Previsto" : "Contado"]} />
-                    <Bar dataKey="previsto" fill="#DDD0B8" radius={[3, 3, 0, 0]} maxBarSize={26} />
-                    <Line type="monotone" dataKey="real" stroke="#425244" strokeWidth={2} dot={{ r: 2.5, fill: "#425244" }} connectNulls={false} />
+                    <Bar dataKey="previsto" fill="#DDD6CA" radius={[3, 3, 0, 0]} maxBarSize={26} />
+                    <Line type="monotone" dataKey="real" stroke="#13241A" strokeWidth={2} dot={{ r: 2.5, fill: "#13241A" }} connectNulls={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -168,12 +171,12 @@ export default function CamerasView({ now }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>Desperdicio de comida</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6B6F68]">La cámara sobre el punto de descarte reconoce el producto, estima el peso y lo valora al costo de receta.</p>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">La cámara sobre el punto de descarte reconoce el producto, estima el peso y lo valora al costo de receta.</p>
             </div>
             <Privacy />
           </div>
           <div className="mt-4 grid gap-5 lg:grid-cols-[1.1fr_1fr_1fr]">
-            <KitchenFeed />
+            <KitchenFeed open={open} />
             <div className="flex flex-col gap-4">
               <div>
                 <Label>Por producto · hoy</Label>
@@ -182,9 +185,9 @@ export default function CamerasView({ now }) {
                     <li key={n} className="grid grid-cols-[1fr_52px_56px] items-center gap-2">
                       <span className="min-w-0">
                         <span className="block truncate">{n}</span>
-                        <span className="mt-1 block h-1 rounded bg-[#EEE7DA]"><span className="block h-1 rounded bg-[#B5745A]" style={{ width: `${(v / WASTE_ITEMS[0][2]) * 100}%`, opacity: 0.75 }} /></span>
+                        <span className="mt-1 block h-1 rounded bg-[#EEEEEA]"><span className="block h-1 rounded bg-[#B5745A]" style={{ width: `${(v / WASTE_ITEMS[0][2]) * 100}%`, opacity: 0.75 }} /></span>
                       </span>
-                      <span className="text-right text-[#6B6F68]">{kg(k)}</span>
+                      <span className="text-right text-[#6A6F6A]">{kg(k)}</span>
                       <span className="text-right">{usd(v)}</span>
                     </li>
                   ))}
@@ -196,8 +199,8 @@ export default function CamerasView({ now }) {
                   {WASTE_CAUSES.map(([n, p]) => (
                     <li key={n} className="grid grid-cols-[1fr_90px_38px] items-center gap-2">
                       <span>{n}</span>
-                      <span className="h-1.5 rounded bg-[#EEE7DA]"><span className="block h-1.5 rounded bg-[#B9A88C]" style={{ width: `${p}%` }} /></span>
-                      <span className="text-right text-[#6B6F68]">{p} %</span>
+                      <span className="h-1.5 rounded bg-[#EEEEEA]"><span className="block h-1.5 rounded bg-[#B9A88C]" style={{ width: `${p}%` }} /></span>
+                      <span className="text-right text-[#6A6F6A]">{p} %</span>
                     </li>
                   ))}
                 </ul>
@@ -208,10 +211,10 @@ export default function CamerasView({ now }) {
               <table className="w-full text-[12.5px]">
                 <tbody>
                   {WASTE_LOG.map(([t, n, k, v, st, cause]) => (
-                    <tr key={t} className="border-t border-[#EEE7DA] align-top first:border-0">
-                      <td className="w-[44px] py-2 text-[#6B6F68]">{t}</td>
-                      <td className="py-2">{n}<span className="block text-[11.5px] text-[#6B6F68]">{st} · {cause}</span></td>
-                      <td className="w-[72px] py-2 text-right">{usd(v)}<span className="block text-[11.5px] text-[#6B6F68]">{kg(k)}</span></td>
+                    <tr key={t} className="border-t border-[#EEEEEA] align-top first:border-0">
+                      <td className="w-[44px] py-2 text-[#6A6F6A]">{t}</td>
+                      <td className="py-2">{n}<span className="block text-[11.5px] text-[#6A6F6A]">{st} · {cause}</span></td>
+                      <td className="w-[72px] py-2 text-right">{usd(v)}<span className="block text-[11.5px] text-[#6A6F6A]">{kg(k)}</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -225,12 +228,12 @@ export default function CamerasView({ now }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <CardTitle>Pronóstico de preparación por servicio</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6B6F68]">Cuánto dejar listo antes de cada servicio, según reservas, personas contadas, clima y lo que se descartó.</p>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Cuánto dejar listo antes de cada servicio, según reservas, personas contadas, clima y lo que se descartó.</p>
             </div>
-            <div className="flex rounded-md border border-[#E3DACA] p-0.5" role="tablist" aria-label="Servicio">
+            <div className="flex rounded-md border border-[#E4E4E0] p-0.5" role="tablist" aria-label="Servicio">
               {SERVICES.map((s) => (
                 <button key={s.id} role="tab" aria-selected={s.id === serviceId} onClick={() => setServiceId(s.id)}
-                  className={`rounded px-2.5 py-1 text-[12px] font-medium transition-colors ${s.id === serviceId ? "bg-[#425244] text-[#F6F1E8]" : "text-[#5C6059] hover:bg-[#EEF1EA]"}`}>{s.label}</button>
+                  className={`rounded px-2.5 py-1 text-[12px] font-medium transition-colors ${s.id === serviceId ? "bg-[#13241A] text-[#F3F3F1]" : "text-[#5C6059] hover:bg-[#F1F4F1]"}`}>{s.label}</button>
               ))}
             </div>
           </div>
@@ -246,22 +249,22 @@ export default function CamerasView({ now }) {
               </thead>
               <tbody>
                 {service.items.map(([n, q, d, why]) => (
-                  <tr key={n} className="border-t border-[#EEE7DA]">
+                  <tr key={n} className="border-t border-[#EEEEEA]">
                     <td className="py-2">{n}</td>
-                    <td className="py-2 text-right font-semibold text-[#2B372D]">{q}</td>
-                    <td className="py-2 text-right text-[#6B6F68]">{d === 0 ? "igual" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`}</td>
+                    <td className="py-2 text-right font-semibold text-[#13241A]">{q}</td>
+                    <td className="py-2 text-right text-[#6A6F6A]">{d === 0 ? "igual" : `${d > 0 ? "+" : "−"}${Math.abs(d)}`}</td>
                     <td className="hidden py-2 pl-5 text-[#5C6059] sm:table-cell">{why}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="flex flex-col gap-px self-start overflow-hidden rounded-md border border-[#E3DACA] bg-[#E3DACA]">
+            <div className="flex flex-col gap-px self-start overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0]">
               <div className="grid grid-cols-2 gap-px">
                 <Stat k="Cubiertos previstos" v={service.covers} sub={`${service.reservas} reservas`} />
                 <Stat k="Merma evitada" v={usd(service.ahorro)} sub="estimado del servicio" />
               </div>
-              <div className="bg-[#EEF1EA] px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
-                <b className="font-semibold text-[#2B372D]">En qué se basa.</b> {service.basis}
+              <div className="bg-[#F1F4F1] px-4 py-3 text-[12.5px] leading-relaxed text-[#3B4039]">
+                <b className="font-semibold text-[#13241A]">En qué se basa.</b> {service.basis}
               </div>
             </div>
           </div>
@@ -272,68 +275,102 @@ export default function CamerasView({ now }) {
 }
 
 const Stat = ({ k, v, sub }) => (
-  <div className="bg-[#FCF9F4] px-4 py-3">
-    <div className="text-[11.5px] text-[#6B6F68]">{k}</div>
-    <div className="mt-0.5 text-[17px] font-semibold text-[#2B372D]">{v}</div>
-    <div className="text-[11.5px] text-[#6B6F68]">{sub}</div>
+  <div className="bg-[#FFFFFF] px-4 py-3">
+    <div className="text-[11.5px] text-[#6A6F6A]">{k}</div>
+    <div className="mt-0.5 text-[17px] font-semibold text-[#13241A]">{v}</div>
+    <div className="text-[11.5px] text-[#6A6F6A]">{sub}</div>
   </div>
 );
 
-// Posiciones fijas dentro de cada zona de la vista cenital; se muestran tantas como personas contadas.
-const SPOTS = Array.from({ length: 40 }, (_, i) => [14 + ((i * 37) % 100), 30 + ((i * 53) % 118)]);
+/* Cámaras con fotos reales de referencia (Pexels). Las detecciones son simuladas:
+   cada persona es [x, y, ancho, alto, cabezaX, cabezaY, radio] sobre una imagen de 900 × 600. */
+const IMG = (name) => `${import.meta.env.BASE_URL}cameras/${name}.jpg`;
+const ROOM_CAMS = [
+  { zone: "Terraza", cam: "CAM 01", src: IMG("terraza"), alt: "Terraza con comensales vista desde arriba", people: [
+    [125, 132, 45, 50, 152, 143, 13], [65, 165, 45, 60, 82, 180, 13], [95, 180, 65, 70, 112, 192, 13], [135, 170, 55, 85, 152, 182, 13],
+    [300, 140, 45, 75, 320, 152, 13], [325, 120, 35, 50, 340, 130, 12], [398, 170, 35, 50, 415, 183, 13], [452, 160, 42, 55, 473, 170, 13],
+    [400, 197, 55, 110, 428, 212, 14], [455, 200, 50, 80, 482, 213, 14], [530, 190, 50, 80, 548, 205, 14], [465, 210, 90, 220, 518, 225, 15],
+    [708, 165, 40, 60, 725, 178, 13], [648, 200, 75, 175, 706, 212, 14], [728, 205, 62, 110, 757, 220, 15], [112, 375, 105, 155, 160, 395, 20],
+    [275, 378, 130, 165, 328, 398, 21], [755, 300, 145, 210, 872, 318, 22],
+  ] },
+  { zone: "Salón", cam: "CAM 02", src: IMG("salon"), alt: "Salón del restaurante con mesas ocupadas visto desde arriba", people: [
+    [325, 312, 40, 50, 345, 322, 10], [303, 328, 35, 50, 318, 338, 10], [412, 315, 35, 45, 428, 325, 10], [395, 340, 50, 110, 422, 350, 11],
+    [280, 360, 40, 55, 298, 370, 11], [298, 385, 48, 50, 312, 393, 11], [340, 403, 50, 85, 368, 413, 11], [300, 468, 65, 70, 322, 478, 13],
+    [112, 455, 90, 125, 140, 468, 14], [170, 432, 45, 60, 188, 440, 12], [527, 297, 45, 95, 550, 305, 10], [612, 295, 55, 105, 637, 303, 10],
+    [662, 292, 38, 95, 680, 300, 10],
+  ] },
+  { zone: "Barra y espera", cam: "CAM 03", src: IMG("barra"), alt: "Barra con clientes sentados y el bartender", people: [
+    [5, 290, 150, 290, 115, 320, 34], [135, 292, 130, 260, 220, 330, 38], [240, 272, 190, 320, 335, 312, 42], [437, 253, 113, 155, 485, 272, 22],
+    [505, 303, 210, 290, 625, 342, 42], [715, 275, 185, 320, 868, 312, 38],
+  ] },
+];
+const KITCHEN_CAM = { src: IMG("cocina"), people: [[40, 95, 325, 465, 95, 255, 62], [395, 160, 235, 375, 528, 215, 46], [608, 128, 150, 395, 655, 178, 44], [725, 120, 172, 420, 862, 190, 40]] };
 
-function RoomFeed({ zones }) {
-  const boxes = [[14, 128], [156, 128], [298, 128]];
-  const total = zones.reduce((s, z) => s + z.n, 0);
+const px = (v, total) => `${(v / total) * 100}%`;
+
+// Marco de detección por persona y desenfoque sobre la cabeza, como lo haría la cámara en el dispositivo.
+function Detections({ people }) {
+  return people.map(([x, y, w, h, hx, hy, r], i) => (
+    <React.Fragment key={i}>
+      <span aria-hidden="true" className="absolute rounded-full" style={{ left: px(hx - r, 900), top: px(hy - r, 600), width: px(r * 2, 900), height: px(r * 2, 600), backdropFilter: "blur(7px)", WebkitBackdropFilter: "blur(7px)", background: "rgba(13,23,17,.18)" }} />
+      <span aria-hidden="true" className="absolute border border-dashed border-white/80" style={{ left: px(x, 900), top: px(y, 600), width: px(w, 900), height: px(h, 600) }}>
+        {w >= 85 && <span className="absolute -top-[13px] left-0 whitespace-nowrap bg-[#0D1711]/70 px-1 text-[8.5px] leading-[12px] text-white">P-{String(i + 1).padStart(2, "0")} · anónimo</span>}
+      </span>
+    </React.Fragment>
+  ));
+}
+
+const Hud = ({ children }) => (
+  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-[#0D1711]/90 to-transparent px-3 pb-2 pt-8 text-[10.5px] tracking-[0.06em] text-white">{children}</div>
+);
+const Rec = () => <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E0553D]" />EN VIVO</span>;
+
+const Closed = () => (
+  <div className="absolute inset-0 flex items-center justify-center bg-[#0D1711]/80 text-[12.5px] text-white">Restaurante cerrado · sin detecciones</div>
+);
+
+function RoomFeed({ zones, open }) {
+  const [ix, setIx] = useState(0);
+  const cam = ROOM_CAMS[ix], z = zones[ix];
+  const total = zones.reduce((s, x) => s + x.n, 0);
   return (
-    <figure className="overflow-hidden rounded-md bg-[#151816]">
-      <svg viewBox="0 0 440 250" className="block w-full" role="img" aria-label="Vista cenital simulada de la sala con el conteo de personas por zona">
-        <rect width="440" height="250" fill="#151816" />
-        {zones.map((z, i) => {
-          const [x, w] = boxes[i];
-          return (
-            <g key={z.name} transform={`translate(${x} 22)`}>
-              <rect width={w} height="180" rx="4" fill="#1F2620" stroke="#3A473C" />
-              <text x="8" y="16" fontSize="9.5" fill="#6F8177" letterSpacing="1">{z.name.toUpperCase()}</text>
-              {SPOTS.slice(0, Math.min(z.n, SPOTS.length)).map(([px, py], j) => (
-                <g key={j}><circle cx={px} cy={py} r="5" fill="#425244" /><circle cx={px} cy={py} r="8" fill="none" stroke="#8FA096" strokeWidth="0.75" strokeDasharray="2 2" /></g>
-              ))}
-              <rect x={w - 34} y="154" width="28" height="18" rx="3" fill="#151816" stroke="#BFA067" />
-              <text x={w - 20} y="167" fontSize="10.5" fill="#E8E4D9" textAnchor="middle">{z.n}</text>
-            </g>
-          );
-        })}
-        <text x="428" y="240" fontSize="9" fill="#6F8177" textAnchor="end">CAM 01 · SALA · SIMULACIÓN</text>
-      </svg>
-      <figcaption className="flex items-center gap-2 border-t border-[#3A473C] px-3 py-2 text-[11.5px] text-[#A9B4AD]"><Camera size={13} strokeWidth={1.6} /> {total} personas contadas en sala · actualizado hace unos segundos</figcaption>
+    <figure className="overflow-hidden rounded-md bg-[#0D1711]">
+      <div className="flex gap-px bg-[#0D1711] p-1" role="tablist" aria-label="Cámara de sala">
+        {ROOM_CAMS.map((c, i) => (
+          <button key={c.cam} role="tab" aria-selected={i === ix} onClick={() => setIx(i)}
+            className={`flex-1 rounded-[3px] px-2 py-1.5 text-[11.5px] font-medium transition-colors ${i === ix ? "bg-white text-[#13241A]" : "text-[#A9B4AD] hover:text-white"}`}>
+            {c.zone} · {zones[i].n}
+          </button>
+        ))}
+      </div>
+      <div className="relative aspect-[3/2] overflow-hidden">
+        <img src={cam.src} alt={cam.alt} className="absolute inset-0 h-full w-full object-cover" />
+        {open ? <Detections people={cam.people} /> : <Closed />}
+        <Hud>
+          <span>{cam.cam} · {cam.zone.toUpperCase()}<span className="block text-[13px] font-semibold tracking-normal">{z.n} de {z.cap} personas en la zona</span></span>
+          <Rec />
+        </Hud>
+      </div>
+      <figcaption className="flex items-center gap-2 border-t border-[#3A473C] px-3 py-2 text-[11.5px] text-[#A9B4AD]"><Camera size={13} strokeWidth={1.6} className="shrink-0" /> {total} personas contadas en sala · foto de referencia, detección simulada</figcaption>
     </figure>
   );
 }
 
-function KitchenFeed() {
-  const people = [[92, 96, "P-01"], [226, 84, "P-02"], [318, 168, "P-03"]];
+function KitchenFeed({ open }) {
   return (
-    <figure className="overflow-hidden rounded-md bg-[#151816]">
-      <svg viewBox="0 0 440 250" className="block w-full" role="img" aria-label="Vista simulada de la cámara de cocina con personas anonimizadas y detección de descarte">
-        <rect width="440" height="250" fill="#151816" />
-        {[["Parrilla", 24, 26, 130, 40], ["Línea fría", 174, 26, 120, 40], ["Pase", 314, 26, 102, 40], ["Descarte", 24, 186, 96, 44]].map(([n, x, y, w, h]) => (
-          <g key={n}><rect x={x} y={y} width={w} height={h} rx="4" fill="#2B372D" stroke="#3A473C" /><text x={x + 8} y={y + 16} fontSize="9.5" fill="#6F8177" letterSpacing="1">{n.toUpperCase()}</text></g>
-        ))}
-        {people.map(([x, y, id]) => (
-          <g key={id} transform={`translate(${x} ${y})`}>
-            <ellipse cx="0" cy="26" rx="17" ry="24" fill="#425244" />
-            {[[-8, -16], [0, -16], [-8, -8], [0, -8]].map(([dx, dy], i) => <rect key={i} x={dx} y={dy} width="8" height="8" fill={i % 3 ? "#56605A" : "#6F8177"} />)}
-            <rect x="-24" y="-22" width="48" height="76" fill="none" stroke="#8FA096" strokeDasharray="3 3" />
-            <text x="-24" y="-27" fontSize="9" fill="#A9B4AD">{id} · anónimo</text>
-          </g>
-        ))}
-        <rect x="18" y="178" width="108" height="58" fill="none" stroke="#BFA067" strokeWidth="1.5" />
-        <rect x="126" y="190" width="150" height="34" rx="3" fill="#1F2620" stroke="#BFA067" />
-        <text x="136" y="204" fontSize="10" fill="#D9BF8C">Descarte detectado · 19:42</text>
-        <text x="136" y="217" fontSize="10" fill="#E8E4D9">Bife de chorizo · 0,3 kg · $7,80</text>
-        <text x="428" y="240" fontSize="9" fill="#6F8177" textAnchor="end">CAM 02 · COCINA · SIMULACIÓN</text>
-      </svg>
-      <figcaption className="flex items-center gap-2 border-t border-[#3A473C] px-3 py-2 text-[11.5px] text-[#A9B4AD]"><Camera size={13} strokeWidth={1.6} /> 3 personas en línea · 1 descarte en los últimos 10 min</figcaption>
+    <figure className="overflow-hidden rounded-md bg-[#0D1711]">
+      <div className="relative aspect-[3/2] overflow-hidden">
+        <img src={KITCHEN_CAM.src} alt="Cocina con cuatro cocineros en la línea caliente" className="absolute inset-0 h-full w-full object-cover" />
+        {open ? <>
+        <Detections people={KITCHEN_CAM.people} />
+        <span className="absolute border-[1.5px] border-[#E0A98C]" style={{ left: px(40, 900), top: px(448, 600), width: px(120, 900), height: px(70, 600) }} aria-hidden="true" />
+        <div className="absolute rounded-[3px] border border-[#E0A98C] bg-[#0D1711]/85 px-2 py-1 text-[10.5px] leading-snug text-white" style={{ left: px(170, 900), top: px(452, 600) }}>
+          <span className="block text-[#E0A98C]">Descarte detectado · 19:42</span>Bife de chorizo · 0,3 kg · $7,80
+        </div>
+        </> : <Closed />}
+        <Hud><span>CAM 04 · COCINA · PARRILLA</span><Rec /></Hud>
+      </div>
+      <figcaption className="flex items-center gap-2 border-t border-[#3A473C] px-3 py-2 text-[11.5px] text-[#A9B4AD]"><Camera size={13} strokeWidth={1.6} className="shrink-0" /> {open ? "4 personas en línea · 1 descarte en los últimos 10 min" : "Cocina cerrada"} · foto de referencia</figcaption>
     </figure>
   );
 }

@@ -2,8 +2,9 @@
 
 Prototipo de sistema operativo para restaurante hecho para TreeHouse Cumbayá. Todos los datos son de demostración.
 
-- **Salón y cuentas:** plano de mesas, grupos en espera, cuentas y órdenes.
+- **Salón y cuentas:** plano de mesas, grupos en espera dibujados en la entrada, cuentas y órdenes.
 - **Insights y backoffice:** demanda prevista frente a personal, mermas por cámara y P&L.
+- **Cámaras:** aforo por zona, desperdicio y pronóstico de preparación, sobre fotos reales de referencia con detección simulada.
 - **Agente de voz:** llamada en vivo con el micrófono usando la [Voice Agent API de AssemblyAI](https://www.assemblyai.com/docs/voice-agents/voice-agent-api), más una llamada de ejemplo grabada.
 
 ## Puesta en marcha
@@ -40,3 +41,14 @@ AssemblyAI pone la transcripción, el modelo de lenguaje y la voz en una sola co
 Todo lo que el agente sabe está en `src/voice/agentConfig.js`: prompt, saludo, voz (`lola`), aforos, menús de grupo y porcentaje de abono.
 
 Los aforos, los precios de los menús de grupo y el abono del 30 % son supuestos de la demo. El envío del link de abono por WhatsApp está simulado.
+
+## Diseño e imágenes
+
+El estilo sigue el sitio de TreeHouse: encabezado blanco con la marca y la navegación, verde oscuro `#13241A`, acentos cobre `#9C5F43`, títulos en Marcellus y texto en Montserrat.
+
+Las fotos de `public/cameras/` son de referencia y vienen de Pexels (licencia Pexels, uso libre). No son del local de TreeHouse; se pueden reemplazar por capturas propias con el mismo nombre de archivo. Si cambian, hay que ajustar los marcos de detección en `src/CamerasView.jsx` (`ROOM_CAMS` y `KITCHEN_CAM`).
+
+- `terraza.jpg`: Rachel Claire, https://www.pexels.com/photo/people-sitting-on-chairs-at-a-restaurant-5865152/
+- `salon.jpg`: Adrien Olichon, https://www.pexels.com/photo/people-in-a-bar-2387675/
+- `barra.jpg`: Pavel Danilyuk, https://www.pexels.com/photo/bartender-talking-to-customers-with-glass-of-beer-in-hand-5858034/
+- `cocina.jpg`: Aqil Faisal, https://www.pexels.com/photo/people-cooking-in-industrial-kitchen-13971183/

@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   ArrowRight, BarChart3, CalendarClock, CalendarDays, Camera, Check, Clock, LayoutGrid, MapPin, Minus,
-  PhoneCall, Play, Plus, Receipt, RotateCcw, Send, Users, X,
+  PhoneCall, Play, Plus, Receipt, RotateCcw, Send, Users, UtensilsCrossed, X,
 } from "lucide-react";
 import {
   Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import CamerasView from "./CamerasView.jsx";
+import MenuView from "./MenuView.jsx";
 import LiveCall from "./voice/LiveCall.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
 
@@ -90,6 +91,7 @@ const EVENT = { id: "RS-1212", date: "Sáb 12 dic", time: "20:00", name: "Daniel
 const NAV = [
   { id: "floor", label: "Salón", title: "Salón y cuentas", icon: LayoutGrid },
   { id: "insights", label: "Insights", title: "Insights y backoffice", icon: BarChart3 },
+  { id: "menu", label: "Menú", title: "Menú y propuestas del chef", icon: UtensilsCrossed },
   { id: "cameras", label: "Cámaras", title: "Cámaras y preparación", icon: Camera },
   { id: "voice", label: "Agente", title: "Agente de voz", icon: PhoneCall },
 ];
@@ -117,6 +119,7 @@ export default function TreeHouseOS() {
         .th-display { font-family: 'Marcellus', 'Iowan Old Style', Georgia, serif; font-weight: 400; letter-spacing: -0.005em; }
         .th-root button { font-family: 'Roboto', 'Montserrat', system-ui, sans-serif; }
         .th-root button:focus-visible, .th-root [role="button"]:focus-visible { outline: 2px solid #9C5F43; outline-offset: 2px; }
+        .th-root svg [role="button"]:focus:not(:focus-visible) { outline: none; }
         .th-scroll::-webkit-scrollbar { width: 8px; height: 8px; } .th-scroll::-webkit-scrollbar-thumb { background: rgba(19,36,26,.25); border-radius: 8px; }
       `}</style>
       <div className="th-root flex h-full min-h-[560px] w-full flex-col bg-white text-[#13241A]">
@@ -163,6 +166,7 @@ export default function TreeHouseOS() {
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
                 {activeTab === "floor" && <FloorView events={events} />}
                 {activeTab === "insights" && <InsightsView />}
+                {activeTab === "menu" && <MenuView />}
                 {activeTab === "cameras" && <CamerasView now={now} />}
                 {activeTab === "voice" && <VoiceView onBooked={setEventBooked} onLiveReservation={(r) => setLiveEvents((l) => [r, ...l])} goFloor={() => setActiveTab("floor")} />}
               </motion.div>
@@ -307,7 +311,7 @@ function FloorView({ events }) {
       {/* Mapa */}
       <section className="relative order-1 flex min-h-[420px] min-w-0 flex-1 md:order-2 md:min-h-0">
         <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[#E4E4E0] px-5 py-2.5 text-[12px] text-[#565A52]">
+        <div className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[#E4E4E0] px-5 py-2.5 text-[12px] text-[#565A52] ${sel ? "" : "lg:hidden"}`}>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             <span><b className="font-semibold text-[#13241A]">{busy.length}/{tables.length}</b> mesas ocupadas</span>
             <span><b className="font-semibold text-[#13241A]">{covers}</b> comensales</span>
@@ -325,26 +329,59 @@ function FloorView({ events }) {
             <button onClick={() => setSeating(null)} className="rounded border border-[#D3D9D3] bg-[#FFFFFF] px-2 py-1 text-[12px] font-medium hover:bg-[#F1F4F1]">Cancelar</button>
           </div>
         )}
-        <div className="min-h-0 flex-1 p-3">
-          <svg viewBox="0 0 960 752" className="h-full w-full" role="group" aria-label="Plano del salón">
-            <rect x="30" y="110" width="545" height="500" rx="10" fill="#FFFFFF" stroke="#E4E4E0" />
-            <rect x="610" y="40" width="320" height="570" rx="10" fill="none" stroke="#D3D9D3" strokeDasharray="5 6" />
-            <text x="48" y="136" fill="#8A8D83" fontSize="12" letterSpacing="1.5">SALÓN</text>
-            <text x="628" y="66" fill="#8A8D83" fontSize="12" letterSpacing="1.5">TERRAZA</text>
+        <div className="relative min-h-0 flex-1 p-2">
+          {/* Con el panel cerrado, los datos van en las esquinas que el plano deja libres */}
+          <div className={sel ? "hidden" : "pointer-events-none absolute inset-0 hidden lg:block"}>
+            <dl className="absolute left-6 top-5 flex flex-col gap-4">
+              {[[`${busy.length}/${tables.length}`, "mesas ocupadas"], [covers, "comensales en sala"], [usd0(open), "en cuentas abiertas"]].map(([v, k]) => (
+                <div key={k}><dd className="th-display text-[34px] leading-none text-[#13241A]">{v}</dd><dt className="mt-1 text-[12px] text-[#6C7067]">{k}</dt></div>
+              ))}
+            </dl>
+            <ul className="absolute right-6 top-5 flex flex-col gap-2 text-[12px] text-[#565A52]">
+              {Object.entries(STATUS).map(([k, st]) => (
+                <li key={k} className="flex items-center gap-2"><i className="h-3 w-3 rounded-sm" style={{ background: st.fill }} />{st.label}</li>
+              ))}
+              <li className="mt-1 flex items-center gap-2"><i className="h-3 w-3 rounded-full bg-[#13241A]" />Espera sin reserva</li>
+              <li className="flex items-center gap-2"><i className="h-3 w-3 rounded-full bg-[#C08A66]" />Espera con reserva</li>
+            </ul>
+            <div className="pointer-events-auto absolute bottom-5 left-6 w-[215px]">
+              <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#9C5F43]">Esperando mesa · {waiting.reduce((n, w) => n + w.pax, 0)} personas</div>
+              {waiting.length === 0 && <p className="text-[12.5px] text-[#6C7067]">Nadie espera mesa en este momento.</p>}
+              <ul className="flex flex-col">
+                {waiting.map((w) => (
+                  <li key={w.name}>
+                    <button onClick={() => pickWaiting(w)} aria-pressed={seating === w.name}
+                      className={`flex w-full items-baseline justify-between gap-3 border-t border-[#EEEEEA] px-1 py-1.5 text-left text-[12.5px] transition-colors hover:bg-[#F1F4F1] ${seating === w.name ? "bg-[#F1F4F1]" : ""}`}>
+                      <span className="min-w-0 truncate"><b className="font-semibold text-[#13241A]">{w.name}</b> <span className="text-[#6C7067]">· {w.pax} p · {w.table ? `Mesa ${w.table}` : "sin reserva"}</span></span>
+                      <span className={`shrink-0 font-semibold ${w.quoted && w.mins > w.quoted ? "text-[#9C5F43]" : "text-[#13241A]"}`}>{w.mins}′</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="absolute bottom-5 right-6 max-w-[220px] text-right text-[12px] leading-relaxed text-[#6C7067]">Toca una mesa para ver su cuenta, o un grupo en espera para sentarlo.</p>
+          </div>
+          <svg viewBox="-632 -28 1418 884" className="h-full w-full" role="group" aria-label="Plano isométrico del salón">
+            {/* Losas: salón, terraza y entrada */}
+            <Box x={30} y={110} w={545} d={500} z0={-12} h={12} fill="#FFFFFF" line="#DCDCD6" />
+            <Box x={610} y={40} w={320} d={570} z0={-12} h={12} fill="#F2F5F1" line="#D3D9D3" />
+            <Box x={30} y={630} w={900} d={112} z0={-12} h={12} fill="#FFFFFF" line="#E3C4B2" />
+            <FloorLabel x={48} y={134}>SALÓN</FloorLabel>
+            <FloorLabel x={628} y={64}>TERRAZA</FloorLabel>
+            <FloorLabel x={48} y={734} fill="#9C5F43">ENTRADA · ESPERANDO MESA</FloorLabel>
+            {/* Jardineras al fondo de la terraza y del salón */}
+            {[640, 720, 800, 880].map((x) => <Planter key={x} x={x} y={44} w={44} d={14} />)}
+            {[190, 300, 410, 520].map((y) => <Planter key={y} x={34} y={y} w={14} d={44} />)}
             {/* Barra */}
-            <rect x="30" y="40" width="545" height="44" rx="8" fill="#E6DFD3" stroke="#D3C9B8" />
-            <text x="48" y="67" fill="#7A6247" fontSize="12" letterSpacing="1.5">BARRA</text>
-            {[150, 200, 250, 300, 350, 400, 450, 500].map((x) => <circle key={x} cx={x} cy="98" r="6" fill="#E4E4E0" />)}
-            {tables.map((t) => (
+            <Box x={30} y={40} w={545} d={44} h={34} fill="#E6DFD3" line="#D3C9B8" />
+            <FloorLabel x={48} y={68} z={34} fill="#7A6247">BARRA</FloorLabel>
+            {[150, 200, 250, 300, 350, 400, 450, 500].map((x) => <Cyl key={x} cx={x} cy={100} r={7} h={18} fill="#D8D0C2" />)}
+            {[...tables].sort((p, q) => p.x + p.y - (q.x + q.y)).map((t) => (
               <TableShape key={t.id} t={t} selected={t.id === selected} now={now} mode={seatingParty ? (fits(t) ? "target" : "dim") : null} onSelect={() => pickTable(t)} />
             ))}
-            {/* Entrada: los grupos que esperan mesa, una figura por persona */}
-            <rect x="30" y="630" width="900" height="112" rx="10" fill="#FFFFFF" stroke="#E3C4B2" strokeDasharray="5 6" />
-            <text x="48" y="654" fill="#9C5F43" fontSize="12" letterSpacing="1.5">ENTRADA · ESPERANDO MESA</text>
-            <text x="912" y="654" fill="#8A8D83" fontSize="12" textAnchor="end">{waiting.length} grupos · {waiting.reduce((n, w) => n + w.pax, 0)} personas</text>
-            {waiting.length === 0 && <text x="480" y="700" fill="#8A8D83" fontSize="13" textAnchor="middle">Nadie espera mesa en este momento</text>}
+            {waiting.length === 0 && <FloorLabel x={330} y={694} size={14}>Nadie espera mesa en este momento</FloorLabel>}
             {waiting.map((w, i) => (
-              <WaitingGroup key={w.name} w={w} x={40 + (880 / Math.max(5, waiting.length)) * i} width={880 / Math.max(5, waiting.length)} active={seating === w.name} onSelect={() => pickWaiting(w)} />
+              <WaitingGroup key={w.name} w={w} x={60 + (860 / Math.max(5, waiting.length)) * i} active={seating === w.name} onSelect={() => pickWaiting(w)} />
             ))}
           </svg>
         </div>
@@ -392,47 +429,135 @@ function chairs(t) {
   return out;
 }
 
+/* ── Dibujo isométrico: (x, y) son coordenadas de planta y z la altura ── */
+const iso = (x, y, z = 0) => [(x - y) * 0.866, (x + y) * 0.5 - z];
+const poly = (...pts) => pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ");
+// Oscurece (amt > 0) o aclara (amt < 0) un color hex para las caras laterales.
+function shade(hex, amt) {
+  const to = amt < 0 ? 255 : 0, k = Math.abs(amt);
+  return `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function Box({ x, y, w, d, z0 = 0, h, fill, line, topStroke, dash }) {
+  const z = z0 + h, edge = line || shade(fill, 0.12);
+  return (
+    <g strokeLinejoin="round">
+      <polygon points={poly(iso(x, y + d, z), iso(x + w, y + d, z), iso(x + w, y + d, z0), iso(x, y + d, z0))} fill={shade(fill, 0.1)} stroke={edge} strokeWidth="1" />
+      <polygon points={poly(iso(x + w, y, z), iso(x + w, y + d, z), iso(x + w, y + d, z0), iso(x + w, y, z0))} fill={shade(fill, 0.2)} stroke={edge} strokeWidth="1" />
+      <polygon points={poly(iso(x, y, z), iso(x + w, y, z), iso(x + w, y + d, z), iso(x, y + d, z))} fill={fill} stroke={topStroke || edge} strokeWidth={topStroke ? 2.5 : 1} strokeDasharray={dash} style={{ transition: "fill .25s" }} />
+    </g>
+  );
+}
+
+function Cyl({ cx, cy, r, z0 = 0, h, fill, topStroke, dash }) {
+  const [sx, sy] = iso(cx, cy, z0 + h), rx = r * 1.2247, ry = r * 0.7071;
+  return (
+    <g>
+      <path d={`M${sx - rx} ${sy} v${h} a${rx} ${ry} 0 0 0 ${rx * 2} 0 v${-h} z`} fill={shade(fill, 0.16)} />
+      <ellipse cx={sx} cy={sy} rx={rx} ry={ry} fill={fill} stroke={topStroke || shade(fill, 0.1)} strokeWidth={topStroke ? 2.5 : 1} strokeDasharray={dash} style={{ transition: "fill .25s" }} />
+    </g>
+  );
+}
+
+// Texto acostado sobre el piso, a lo largo del eje x de la planta.
+function FloorLabel({ x, y, z = 0, fill = "#8A8D83", size = 12, children }) {
+  const [sx, sy] = iso(x, y, z);
+  return <text transform={`matrix(0.866 0.5 -0.866 0.5 ${sx} ${sy})`} fill={fill} fontSize={size} letterSpacing="1.5">{children}</text>;
+}
+
+function Planter({ x, y, w, d }) {
+  const [sx, sy] = iso(x + w / 2, y + d / 2, 16);
+  return (
+    <g>
+      <Box x={x} y={y} w={w} d={d} h={14} fill="#D9D4C9" />
+      <circle cx={sx - 9} cy={sy - 6} r="10" fill="#6F8F75" /><circle cx={sx + 8} cy={sy - 5} r="9" fill="#5E7F66" /><circle cx={sx} cy={sy - 13} r="9" fill="#86A58A" />
+    </g>
+  );
+}
+
+// Persona: sombra, cuerpo y cabeza. (sx, sy) es el punto donde se apoya.
+function Figure({ sx, sy, fill, seated }) {
+  const h = seated ? 13 : 20;
+  return (
+    <g>
+      {!seated && <ellipse cx={sx + 2} cy={sy + 1} rx="8" ry="4" fill="rgba(19,36,26,.14)" />}
+      <rect x={sx - 5.5} y={sy - h} width="11" height={h + 2} rx="5.5" fill={fill} stroke="#FFFFFF" strokeWidth="0.8" />
+      <circle cx={sx} cy={sy - h - 5.5} r="5" fill={fill} stroke="#FFFFFF" strokeWidth="0.8" />
+    </g>
+  );
+}
+
 function TableShape({ t, selected, now, mode, onSelect }) {
   const s = STATUS[t.status];
   const mins = t.seatedAt ? Math.max(0, Math.round((now - t.seatedAt) / 60000)) : null;
   const w = t.shape === "rect" ? (t.seats > 6 ? 160 : 124) : 62;
   const r = t.seats > 4 ? 40 : 32;
   const sub = t.status === "available" ? `${t.seats} p` : t.status === "arrived" ? "espera" : `${mins}′`;
+  const topStroke = mode === "target" ? "#13241A" : selected ? "#13241A" : undefined;
+  const dash = mode === "target" ? "6 4" : undefined;
+  const occupied = t.status === "seated" || t.status === "bill";
+  const seats = chairs(t).map((c, i) => ({ ...c, i })).sort((p, q) => p.x + p.y - (q.x + q.y));
+  const seat = (c) => {
+    const [px, py] = iso(t.x + c.x, t.y + c.y, 12);
+    return (
+      <g key={c.i}>
+        <Cyl cx={t.x + c.x} cy={t.y + c.y} r={9} h={12} fill={shade(s.fill, -0.3)} />
+        {occupied && c.i < t.guests && <Figure sx={px} sy={py} fill="#2F4336" seated />}
+      </g>
+    );
+  };
+  const [lx, ly] = iso(t.x, t.y, 26);
+  const [hx, hy] = iso(t.x + 10, t.y + 10, 0);
   return (
-    <g transform={`translate(${t.x} ${t.y})`} role="button" tabIndex={0} style={{ cursor: mode === "dim" ? "default" : "pointer", opacity: mode === "dim" ? 0.35 : 1, transition: "opacity .2s" }}
+    <g role="button" tabIndex={0} style={{ cursor: mode === "dim" ? "default" : "pointer", opacity: mode === "dim" ? 0.3 : 1, transition: "opacity .2s" }}
       aria-label={`Mesa ${t.id}, ${s.label}`} aria-pressed={selected}
       onClick={onSelect} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect())}>
-      {chairs(t).map((c, i) => (
-        <rect key={i} x={c.x - 10} y={c.y - 4.5} width="20" height="9" rx="4" fill={s.fill} opacity="0.7" transform={`rotate(${c.rot} ${c.x} ${c.y})`} />
-      ))}
+      {/* sombra sobre el piso */}
       {t.shape === "round"
-        ? <circle r={r} fill={s.fill} stroke={mode === "target" ? "#13241A" : selected ? "#13241A" : "transparent"} strokeDasharray={mode === "target" ? "6 4" : undefined} strokeWidth="2.5" style={{ transition: "fill .25s, stroke .2s" }} />
-        : <rect x={-w / 2} y={-31} width={w} height={62} rx="9" fill={s.fill} stroke={mode === "target" ? "#13241A" : selected ? "#13241A" : "transparent"} strokeDasharray={mode === "target" ? "6 4" : undefined} strokeWidth="2.5" style={{ transition: "fill .25s, stroke .2s" }} />}
-      <text textAnchor="middle" y="-1" fontSize="17" fontWeight="600" fill={s.text}>{t.id}</text>
-      <text textAnchor="middle" y="15" fontSize="11" fill={s.text} opacity="0.8">{sub}</text>
+        ? <ellipse cx={hx} cy={hy} rx={r * 1.2247} ry={r * 0.7071} fill="rgba(19,36,26,.08)" />
+        : <polygon points={poly(iso(t.x - w / 2 + 10, t.y - 21), iso(t.x + w / 2 + 10, t.y - 21), iso(t.x + w / 2 + 10, t.y + 41), iso(t.x - w / 2 + 10, t.y + 41))} fill="rgba(19,36,26,.08)" />}
+      {seats.filter((c) => c.x + c.y < 0).map(seat)}
+      {t.shape === "round" ? (
+        <>
+          <Cyl cx={t.x} cy={t.y} r={7} h={20} fill={shade(s.fill, 0.3)} />
+          <Cyl cx={t.x} cy={t.y} r={r} z0={20} h={6} fill={s.fill} topStroke={topStroke} dash={dash} />
+        </>
+      ) : (
+        <>
+          <Box x={t.x - w / 2 + 18} y={t.y - 9} w={w - 36} d={18} h={20} fill={shade(s.fill, 0.3)} />
+          <Box x={t.x - w / 2} y={t.y - 31} w={w} d={62} z0={20} h={6} fill={s.fill} topStroke={topStroke} dash={dash} />
+        </>
+      )}
+      <text x={lx} y={ly + 1} textAnchor="middle" fontSize="16" fontWeight="600" fill={s.text}>{t.id}</text>
+      <text x={lx} y={ly + 13} textAnchor="middle" fontSize="10" fill={s.text} opacity="0.8">{sub}</text>
+      {seats.filter((c) => c.x + c.y >= 0).map(seat)}
     </g>
   );
 }
 
-function WaitingGroup({ w, x, width, active, onSelect }) {
+function WaitingGroup({ w, x, active, onSelect }) {
   const late = w.quoted && w.mins > w.quoted;
-  const fill = w.table ? "#C99672" : "#13241A"; // cobre: con reserva (igual que "Llegaron") · verde: sin reserva
-  const shown = Math.min(w.pax, 8), gap = 17;
-  const name = w.name.length > 19 ? `${w.name.slice(0, 18)}…` : w.name;
+  const fill = w.table ? "#C08A66" : "#13241A"; // cobre: con reserva (igual que "Llegaron") · verde: sin reserva
+  const shown = Math.min(w.pax, 8);
+  // De pie en dos filas, de atrás hacia adelante.
+  const people = Array.from({ length: shown }, (_, j) => ({ px: x + 14 + Math.floor(j / 2) * 22 + (j % 2) * 6, py: 668 + (j % 2) * 24 }))
+    .sort((p, q) => p.px + p.py - (q.px + q.py));
+  const span = 14 + Math.ceil(shown / 2) * 22 + 8;
+  const [cx, cy] = iso(x + span / 2, 681, 0);
+  const name = w.name.length > 17 ? `${w.name.slice(0, 16)}…` : w.name;
+  const tagW = Math.max(112, name.length * 6.6 + 44);
   return (
-    <g transform={`translate(${x} 662)`} role="button" tabIndex={0} style={{ cursor: "pointer" }} aria-pressed={active}
+    <g role="button" tabIndex={0} style={{ cursor: "pointer" }} aria-pressed={active}
       aria-label={`${w.name}, ${w.pax} personas, esperan hace ${w.mins} minutos${w.table ? `, mesa ${w.table} lista` : ", sin reserva"}`}
       onClick={onSelect} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect())}>
-      <rect x="2" y="0" width={width - 4} height="74" rx="8" fill={active ? "#FFFFFF" : "transparent"} stroke={active ? "#13241A" : "transparent"} strokeWidth="2" />
-      {Array.from({ length: shown }, (_, j) => (
-        <g key={j} transform={`translate(${16 + j * gap} 20)`} fill={fill}>
-          <circle cy="-6" r="5" />
-          <path d="M-7.5 11 v-3 a7.5 7.5 0 0 1 15 0 v3 z" />
-        </g>
-      ))}
-      <text x={16 + shown * gap + 2} y="26" fontSize="12" fontWeight="600" fill={late ? "#9C5F43" : "#13241A"}>{w.mins}′</text>
-      <text x="9" y="50" fontSize="12.5" fontWeight="600" fill="#13241A">{name}</text>
-      <text x="9" y="66" fontSize="11" fill="#6C7067">{w.pax} pers. · {w.table ? `Mesa ${w.table} lista` : `sin reserva · est. ${w.quoted}′`}</text>
+      <polygon points={poly(iso(x, 656), iso(x + span, 656), iso(x + span, 706), iso(x, 706))} strokeLinejoin="round"
+        fill={active ? "#F1F4F1" : "rgba(0,0,0,0)"} stroke={active ? "#13241A" : "#E9D6CA"} strokeWidth={active ? 2 : 1} strokeDasharray={active ? undefined : "4 4"} />
+      {people.map((q, j) => { const [sx, sy] = iso(q.px, q.py); return <Figure key={j} sx={sx} sy={sy} fill={fill} />; })}
+      {/* etiqueta flotante sobre el grupo */}
+      <line x1={cx} y1={cy - 34} x2={cx} y2={cy - 46} stroke="#13241A" strokeWidth="1" />
+      <rect x={cx - tagW / 2} y={cy - 82} width={tagW} height="36" rx="4" fill="#FFFFFF" stroke={active ? "#13241A" : "#D9D9D4"} strokeWidth={active ? 2 : 1} />
+      <text x={cx} y={cy - 67} textAnchor="middle" fontSize="12" fontWeight="600" fill="#13241A">{name} <tspan fill={late ? "#9C5F43" : "#6C7067"} fontWeight={late ? 700 : 500}>· {w.mins}′</tspan></text>
+      <text x={cx} y={cy - 53} textAnchor="middle" fontSize="10.5" fill="#6C7067">{w.pax} pers. · {w.table ? `Mesa ${w.table} lista` : "sin reserva"}</text>
     </g>
   );
 }

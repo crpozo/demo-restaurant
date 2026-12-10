@@ -2,8 +2,9 @@
 
 Prototipo de sistema operativo para restaurante hecho para TreeHouse Cumbayá. Todos los datos son de demostración.
 
-- **Salón y cuentas:** plano de mesas, grupos en espera dibujados en la entrada, cuentas y órdenes.
+- **Salón y cuentas:** plano isométrico de mesas con comensales y grupos en espera en la entrada, cuentas y órdenes.
 - **Insights y backoffice:** demanda prevista frente a personal, mermas por cámara y P&L.
+- **Menú:** qué eligen y qué valoran los comensales, qué hacer con cada plato, propuestas semanales de menú del chef y platos nuevos para probar.
 - **Cámaras:** aforo por zona, desperdicio y pronóstico de preparación, sobre fotos reales de referencia con detección simulada.
 - **Agente de voz:** llamada en vivo con el micrófono usando la [Voice Agent API de AssemblyAI](https://www.assemblyai.com/docs/voice-agents/voice-agent-api), más una llamada de ejemplo grabada.
 

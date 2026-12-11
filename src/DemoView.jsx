@@ -308,6 +308,8 @@ function ReservaScene({ reservations, onBook, next }) {
       const r = await fetch(`${API_BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.current, ocupadas: taken }) });
       if (!r.ok) throw new Error(String(r.status));
       d = await r.json();
+      // Los modelos pequeños del gateway escriben mal en español: con ellos es mejor el guion.
+      if (/qwen|gpt-oss|nano/i.test(d.model || "")) throw new Error("modelo débil");
     } catch {
       if (ctx.current !== c || c.turn !== turn) return undefined;
       history.current.pop(); setAi(false); setTyping(false);

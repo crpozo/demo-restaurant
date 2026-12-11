@@ -16,7 +16,7 @@ export const AGENTS = {
   factura: ["Agente de facturación", "Opera el ERP y el portal del SRI"],
 };
 
-const EMPTY = { app: null, vals: {}, shown: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };
+const EMPTY = { app: null, vals: {}, shown: {}, seen: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };
 
 export default function AgentDesk({ run, idle, onMark, focus }) {
   const [st, setSt] = useState(EMPTY);
@@ -58,11 +58,12 @@ export default function AgentDesk({ run, idle, onMark, focus }) {
           await point("btn"); await press();
           patch((p) => ({ shown: { ...p.shown, [p.app]: true } })); await wait(380);
         } else if (s.read !== undefined) {
-          await point(`row:${s.read}`); patch({ hl: s.read }); await wait(380);
+          await point(`row:${s.read}`); patch((p) => ({ hl: s.read, seen: { ...p.seen, [p.app]: Math.max(s.read, p.seen[p.app] ?? -1) } })); await wait(380);
         } else await wait(480);
         if (s.mark !== undefined && !dead) markRef.current?.(s.mark);
       }
       patch({ agent: null, done: true });
+      if (!dead) markRef.current?.("done");
     })();
     return () => { dead = true; };
   }, [run?.key]);
@@ -166,9 +167,12 @@ export default function AgentDesk({ run, idle, onMark, focus }) {
                   )}
                   {(app.rowsNow || st.shown[app.id]) && (
                     <ul className="mt-3 flex flex-col gap-1">
-                      {app.rows.map((r, i) => (
-                        <li key={i} data-t={`row:${i}`} className={`rounded-[3px] border px-2.5 py-1.5 text-[12px] transition-colors ${st.hl === i ? "border-[#9C5F43] bg-[#FBF3EE] text-[#13241A]" : "border-[#EEEEEA] text-[#4F544E]"}`}>{r}</li>
-                      ))}
+                      {app.rows.map((r, i) => {
+                        const pending = app.rowsNow && i > (st.seen[app.id] ?? -1); // el agente aún no llegó a esta línea
+                        return (
+                          <li key={i} data-t={`row:${i}`} className={`rounded-[3px] border px-2.5 py-1.5 text-[12px] transition-colors ${st.hl === i ? "border-[#9C5F43] bg-[#FBF3EE] text-[#13241A]" : pending ? "border-dashed border-[#E4E4E0] text-[#B4B0A4]" : "border-[#EEEEEA] text-[#4F544E]"}`}>{pending ? "Leyendo…" : r}</li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>

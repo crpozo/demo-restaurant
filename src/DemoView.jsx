@@ -67,11 +67,11 @@ const checkRun = (c, pick, taken) => {
       { a: "reservas", say: "Escribe la hora.", type: ["hora", c.time] },
       { a: "reservas", say: "Busca las reservas de esa hora.", click: true },
       { a: "reservas", read: zones.indexOf(asked), say: asked === "Terraza" ? "Lee el resultado: la terraza está llena." : asked === "Salón" ? "Lee el resultado: el salón está lleno."
-        : frontFull ? "Lee el resultado: al frente del escenario ya está todo reservado." : "Lee el resultado: al frente del escenario queda una mesa sin reservar." },
+        : frontFull ? "Lee el resultado: al frente del escenario ya está todo reservado." : "Lee el resultado: al frente del escenario queda una mesa sin reservar.", mark: 1 },
       { a: "vision", say: "Abre la cámara cenital y cuenta las mesas armadas hoy.", open: "cam" },
       { a: "vision", say: "Detecta dos mesas largas que no están en el plano.", read: 1 },
-      { a: "vision", read: 2, say: !pick ? "No encuentra una mesa libre para ese grupo." : pick.id === "V3" ? "Ve que la mesa de la izquierda no tiene a nadie y que desde ahí todavía se ve a los artistas." : `Confirma en la imagen que la mesa ${pick.id} no tiene a nadie.` },
-      { a: "chat", say: pick ? (frontFull && c.zone === "escenario" ? `Le explica que adelante ya está reservado y le ofrece la mesa ${pick.id}.` : `Le ofrece al cliente la mesa ${pick.id}.`) : "Le avisa al cliente que no queda mesa a esa hora." },
+      { a: "vision", read: 2, say: !pick ? "No encuentra una mesa libre para ese grupo." : pick.id === "V3" ? "Ve que la mesa de la izquierda no tiene a nadie y que desde ahí todavía se ve a los artistas." : `Confirma en la imagen que la mesa ${pick.id} no tiene a nadie.`, mark: 2 },
+      { a: "chat", say: pick ? (frontFull && c.zone === "escenario" ? `Le explica que adelante ya está reservado y le ofrece la mesa ${pick.id}.` : `Le ofrece al cliente la mesa ${pick.id}.`) : "Le avisa al cliente que no queda mesa a esa hora.", mark: 3 },
     ],
   };
 };
@@ -104,7 +104,7 @@ const pourRun = (k, amount, drink) => ({
     { a: "inventario", say: "Abre el ERP de inventario.", open: "inv" },
     { a: "inventario", say: "Escribe el motivo.", type: ["motivo", `${drink} servido`] },
     { a: "inventario", say: `Escribe los ${amount} ml de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] },
-    { a: "inventario", say: "Registra la salida.", click: true },
+    { a: "inventario", say: "Registra la salida.", click: true, mark: 1 },
   ],
 });
 const bookRun = (r) => ({
@@ -118,9 +118,9 @@ const bookRun = (r) => ({
     { a: "reservas", say: "Escribe el número de personas.", type: ["pax", r.pax] },
     { a: "reservas", say: "Escribe la fecha y la hora.", type: ["cuando", `${r.date} · ${r.time}`] },
     { a: "reservas", say: "Asigna la mesa.", type: ["mesa", `${r.table} · ${r.space}`] },
-    { a: "reservas", say: "Guarda la reserva.", click: true },
+    { a: "reservas", say: "Guarda la reserva.", click: true, mark: 1 },
     { a: "reservas", say: `Confirma que quedó guardada como ${r.id}.`, read: 0 },
-    { a: "chat", say: "Envía la confirmación al cliente y programa el recordatorio de una hora antes." },
+    { a: "chat", say: "Envía la confirmación al cliente y programa el recordatorio de una hora antes.", mark: 2 },
   ],
 });
 const batchRun = (b, cost, low) => ({
@@ -136,7 +136,7 @@ const batchRun = (b, cost, low) => ({
     { a: "inventario", say: "Toma control de la computadora y abre el ERP de inventario.", open: "inv" },
     { a: "inventario", say: "Escribe el motivo de la salida.", type: ["motivo", `Batch de ${b.name} × ${b.n}`] },
     ...Object.entries(b.uses).map(([k, amount]) => ({ a: "inventario", say: `Escribe los ${ml(amount)} de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] })),
-    { a: "inventario", say: "Registra la salida.", click: true },
+    { a: "inventario", say: "Registra la salida.", click: true, mark: 1 },
     { a: "inventario", say: "Lee el costo por coctel.", read: 1 },
     ...(low.length ? [
       { a: "inventario", say: `Ve que ${PRODUCTS[low[0]].name.toLowerCase()} quedó bajo el mínimo y abre compras.`, open: "buy" },
@@ -269,21 +269,28 @@ function ReservaScene({ reservations, onBook, next }) {
   const sync = (extra = {}) => setView((v) => ({ ...v, phase: ctx.current.phase, time: ctx.current.time, pax: ctx.current.pax, offer: ctx.current.offer || null, ...extra }));
   const say = (text) => { setTyping(false); history.current.push({ role: "assistant", content: text }); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); };
   const bot = (text, delay = 900) => { setTyping(true); later(() => say(text), delay); };
-  const makeReservation = (name) => {
+  // Lo que pasa en el chat y en la cámara lo marca el agente al llegar a cada paso, para que todo vaya a la vez.
+  const marks = useRef(null);
+  const makeReservation = (name, text) => {
     const c = ctx.current, t = TABLES.find((x) => x.id === c.offer);
     const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de WhatsApp" };
-    c.phase = "done"; onBook(r); setAgentRun(bookRun(r));
-    return r;
+    c.phase = "saving"; setTyping(true); sync();
+    marks.current = (m) => {
+      if (m === 1) onBook(r); // el agente guardó: aparece en la cámara y en la lista
+      if (m === 2) { c.phase = "done"; say(typeof text === "function" ? text(r) : text); sync({ checkStep: 3 }); }
+    };
+    setAgentRun(bookRun(r));
   };
   // Antes de la primera oferta se ve a los agentes revisar el sistema y la cámara; después sale el mensaje.
   const checkThen = (pick, text) => {
     const c = ctx.current;
     c.checked = true; c.phase = "checking"; sync({ offer: null, checkStep: 0 });
     setTyping(true);
+    marks.current = (m) => {
+      if (m === 1 || m === 2) setView((v) => ({ ...v, checkStep: m }));
+      if (m === 3) { c.offer = pick?.id || null; c.phase = pick ? "offer" : "details"; say(text); sync({ checkStep: 3 }); }
+    };
     setAgentRun(checkRun(c, pick, taken));
-    later(() => setView((v) => ({ ...v, checkStep: 1 })), 3400);
-    later(() => setView((v) => ({ ...v, checkStep: 2 })), 5600);
-    later(() => { c.offer = pick?.id || null; c.phase = pick ? "offer" : "details"; say(text); sync({ checkStep: 3 }); }, 7000);
   };
 
   /* ── Con el servidor desplegado responde un modelo de IA; sin él, el guion de reglas ── */
@@ -313,8 +320,7 @@ function ReservaScene({ reservations, onBook, next }) {
     if (c.phase === "done") return say(d.reply);
     if (d.reservar && (pick || c.offer)) {
       if (pick) c.offer = pick.id;
-      makeReservation(c.name || "Cliente"); say(d.reply);
-      return sync({ checkStep: 3 });
+      return makeReservation(c.name || "Cliente", d.reply);
     }
     if (c.pax && c.time && !c.checked && (pick || /reserv|c[aá]mara|libre|lleno|colapsad/i.test(d.reply))) return checkThen(pick, d.reply);
     if (pick) c.offer = pick.id;
@@ -369,15 +375,13 @@ function ReservaScene({ reservations, onBook, next }) {
     }
     if (c.phase === "name") {
       const name = cleanName(text) || "Cliente";
-      const r = makeReservation(name);
-      bot(`Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table}, ${c.day} a las ${r.time}, para ${r.pax}. Te escribo una hora antes para recordarte. ¡Que tengas un lindo día!`, 1200);
-      return sync();
+      return makeReservation(name, (r) => `Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table}, ${c.day} a las ${r.time}, para ${r.pax}. Te escribo una hora antes para recordarte. ¡Que tengas un lindo día!`);
     }
     return bot("A la orden. ¡Que tengas un lindo día!");
   };
 
   const clearChat = () => {
-    timers.current.forEach(clearTimeout); timers.current = [];
+    timers.current.forEach(clearTimeout); timers.current = []; marks.current = null;
     ctx.current = { phase: "start", declined: [] }; history.current = [];
     setMsgs([]); setTyping(false); setDraft("");
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
@@ -450,7 +454,7 @@ function ReservaScene({ reservations, onBook, next }) {
 
       {/* Lo que hace el sistema */}
       <div className="flex min-w-0 flex-col gap-4">
-        <AgentDesk run={agentRun} idle="Cuando el cliente pida una mesa, aquí se ve a los agentes revisar el sistema de reservas y la cámara." />
+        <AgentDesk run={agentRun} onMark={(m) => marks.current?.(m)} idle="Cuando el cliente pida una mesa, aquí se ve a los agentes revisar el sistema de reservas y la cámara." />
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -464,7 +468,7 @@ function ReservaScene({ reservations, onBook, next }) {
             </ul>
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-            <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking"}>
+            <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking" && view.checkStep === 1}>
               <div className="absolute flex items-center justify-center rounded-[3px] border border-dashed border-[#F2C9A8] bg-[#9C5F43]/35 text-[9.5px] font-semibold tracking-[0.12em] text-white"
                 style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>ESCENARIO</div>
               {TABLES.map((t) => {
@@ -574,29 +578,34 @@ const costOf = (uses) => Object.entries(uses).reduce((s, [k, amount]) => s + (am
 function BarScene({ stock, setStock, log, addLog, next }) {
   const [pouring, setPouring] = useState(null);
   const [agentRun, setAgentRun] = useState(() => pourRun(...POURS[POURS.length - 1]));
-  const busyUntil = useRef(0);
+  // El inventario se descuenta cuando el agente registra la salida en el ERP, no antes.
+  const marks = useRef(null), busy = useRef(false);
+  const start = (run, apply) => {
+    busy.current = true;
+    marks.current = (m) => { if (m === 1) apply(); if (m === "done") busy.current = false; };
+    setAgentRun(run);
+  };
   useEffect(() => {
     let i = 0;
     const t = setInterval(() => {
+      if (busy.current) return; // el agente sigue con el registro anterior
       const [k, amount, drink] = POURS[i++ % POURS.length];
-      if (Date.now() > busyUntil.current) setAgentRun(pourRun(k, amount, drink));
-      setStock((s) => (totalMl(s[k]) > 300 ? consume(s, { [k]: amount }) : s));
-      addLog({ text: `${drink} servido`, detail: `−${amount} ml de ${PRODUCTS[k].name.toLowerCase()}` });
+      start(pourRun(k, amount, drink), () => {
+        setStock((s) => (totalMl(s[k]) > 300 ? consume(s, { [k]: amount }) : s));
+        addLog({ text: `${drink} servido`, detail: `−${amount} ml de ${PRODUCTS[k].name.toLowerCase()}` });
+      });
     }, 7000);
     return () => clearInterval(t);
   }, []);
   const make = (b) => {
     if (pouring) return;
     setPouring(b.id);
-    busyUntil.current = Date.now() + 16000;
-    const after = consume(stock, b.uses);
-    setAgentRun(batchRun(b, costOf(b.uses), Object.keys(b.uses).filter((k) => totalMl(after[k]) < PRODUCTS[k].par)));
-    setTimeout(() => {
+    const after = consume(stock, b.uses), cost = costOf(b.uses);
+    start(batchRun(b, cost, Object.keys(b.uses).filter((k) => totalMl(after[k]) < PRODUCTS[k].par)), () => {
       setStock((s) => consume(s, b.uses));
-      const cost = costOf(b.uses);
       addLog({ text: `Batch de ${b.name} × ${b.n}`, detail: `${Object.entries(b.uses).map(([k, a]) => `${ml(a)} de ${PRODUCTS[k].name.toLowerCase()}`).join(" + ")} · costo de licor ${usd(cost)} (${usd(cost / b.n)} por coctel)`, big: true });
       setPouring(null);
-    }, 1600);
+    });
   };
   const bottles = Object.values(stock).reduce((n, l) => n + l.filter((x) => x > 0.5).length, 0);
   const low = Object.keys(PRODUCTS).filter((k) => totalMl(stock[k]) < PRODUCTS[k].par);
@@ -604,7 +613,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
 
   return (
     <div className="flex flex-col gap-5">
-    <AgentDesk run={agentRun} idle="Prepara un batch y aquí se ve al agente registrar la salida de licor en el ERP." />
+    <AgentDesk run={agentRun} onMark={(m) => marks.current?.(m)} idle="Prepara un batch y aquí se ve al agente registrar la salida de licor en el ERP." />
     <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card>
@@ -742,7 +751,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
   useEffect(() => { const t = setTimeout(() => emitRef.current(), 1500); return () => clearTimeout(t); }, []);
   // El agente marca cada paso al terminarlo en pantalla; con el último se da por emitida la factura.
   const onMark = (n) => {
-    if (invoice) return; // repetición: la factura ya está emitida
+    if (invoice || typeof n !== "number") return; // repetición: la factura ya está emitida
     setStep(n);
     if (n === SRI_STEPS.length) {
       setInvoice({ clave: claveAcceso(), at: hhmm(), buyer: buyer.name.trim() || "Consumidor final", buyerId: buyer.id.trim() || "9999999999999", total });

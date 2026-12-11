@@ -3,7 +3,16 @@
 // El prompt vive aquí, en el servidor, para que el endpoint no sirva de proxy abierto a un modelo.
 
 const ENDPOINT = "https://llm-gateway.assemblyai.com/v1/chat/completions";
-const MODEL = process.env.CHAT_MODEL || "claude-haiku-5-5";
+// No todas las cuentas tienen acceso a todos los modelos del gateway: se prueban en orden y se recuerda el primero que responde.
+// plain: true = el modelo no admite response_format; se le pide el JSON solo por el prompt.
+const MODELS = [
+  ...(process.env.CHAT_MODEL ? [{ id: process.env.CHAT_MODEL }] : []),
+  { id: "claude-haiku-5-5" }, { id: "claude-haiku-4-5-20251001" }, { id: "claude-sonnet-4-6" }, { id: "claude-sonnet-5" },
+  { id: "gemini-3.5-flash" }, { id: "gemini-2.5-flash" }, { id: "gemini-2.5-flash-lite" },
+  { id: "gpt-5.5" }, { id: "gpt-5.1" }, { id: "gpt-4.1" },
+  { id: "gpt-oss-120b", plain: true }, { id: "qwen3.5-4b-32k-fast", plain: true },
+];
+let working = null;
 const MAX_TURNS = 30, MAX_CHARS = 600;
 
 // Mesas libres esta noche (las mismas de FREE en src/DemoView.jsx). El resto del local está reservado.
@@ -87,26 +96,35 @@ export async function chatReply(key, payload) {
 
   const taken = (Array.isArray(payload?.ocupadas) ? payload.ocupadas : []).filter((id) => FREE.some((t) => t.id === id));
 
-  let r;
-  try {
-    r = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { Authorization: key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 1200,
-        messages: [{ role: "system", content: systemPrompt(taken) }, ...messages],
-        response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } },
-      }),
-    });
-  } catch (err) {
-    return { status: 502, body: { error: `No se pudo contactar al modelo: ${err.message}` } };
+  const system = { role: "system", content: systemPrompt(taken) };
+  const call = (m) => fetch(ENDPOINT, {
+    method: "POST",
+    headers: { Authorization: key, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: m.id,
+      max_tokens: 1200,
+      messages: [system, ...messages],
+      ...(m.plain ? {} : { response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } } }),
+    }),
+  });
+
+  let r = null;
+  const tried = [];
+  for (const m of working ? [working] : MODELS) {
+    try {
+      r = await call(m);
+    } catch (err) {
+      return { status: 502, body: { error: `No se pudo contactar al modelo: ${err.message}` } };
+    }
+    if (r.ok) { working = m; break; }
+    const detail = (await r.text()).slice(0, 200);
+    console.error("LLM Gateway", m.id, r.status, detail);
+    tried.push(`${m.id}: ${r.status} ${detail}`);
+    working = null;
+    if (r.status === 401 || r.status === 403 || r.status === 429) break; // la key o el límite: no sirve probar otro modelo
+    r = null;
   }
-  if (!r.ok) {
-    const detail = (await r.text()).slice(0, 300);
-    console.error("LLM Gateway", r.status, detail);
-    return { status: 502, body: { error: `El modelo rechazó la solicitud (${r.status}).`, detail } };
-  }
+  if (!r?.ok) return { status: 502, body: { error: "Ningún modelo aceptó la solicitud.", detail: tried.slice(0, 14) } };
   const data = await r.json();
   const out = parse(data?.choices?.[0]?.message?.content);
   if (!out?.reply) return { status: 502, body: { error: "El modelo no devolvió una respuesta." } };
@@ -114,6 +132,7 @@ export async function chatReply(key, payload) {
     status: 200,
     body: {
       reply: String(out.reply),
+      model: working?.id,
       personas: Number.isInteger(out.personas) && out.personas > 0 ? out.personas : null,
       hora: /^\d{1,2}:\d{2}$/.test(out.hora || "") ? out.hora.padStart(5, "0") : null,
       dia: out.dia ? String(out.dia).slice(0, 30) : null,

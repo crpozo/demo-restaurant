@@ -75,32 +75,26 @@ const checkRun = (c, pick, taken) => {
     ],
   };
 };
-// Ronda de rutina: lo que hacen los agentes mientras nadie escribe.
-const watchRun = () => ({
-  key: "watch", agents: ["chat", "reservas", "vision"],
-  apps: [
-    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-01", title: "CAM 01 · Salón · lectura de mesas", rowsNow: true,
-      rows: ["16 mesas detectadas en este momento", "13 ocupadas y 3 libres ahora", "2 mesas largas armadas hoy: S3 y T4"] },
-    { id: "res", tab: "Sistema de reservas", url: "sistema/reservas/agenda", title: "Agenda de reservas", fields: [["fecha", "Fecha"]], button: "Actualizar",
-      rows: ["14 reservas para esta noche", "Hora pico: 20:00, con 14 de 16 mesas reservadas"] },
-  ],
+// Mensaje que no necesita la computadora: el agente de conversación lee y contesta.
+const msgRun = (text) => ({
+  key: `msg-${Date.now()}`, agents: ["chat", "reservas", "vision"], apps: [],
   steps: [
-    { a: "vision", say: "Toma control de la computadora y abre la cámara del salón.", open: "cam" },
-    { a: "vision", say: "Cuenta las mesas ocupadas y libres.", read: 1 },
-    { a: "vision", say: "Anota que hoy hay dos mesas largas armadas.", read: 2 },
-    { a: "reservas", say: "Abre la agenda de reservas.", open: "res" },
-    { a: "reservas", say: "Escribe la fecha de hoy.", type: ["fecha", "hoy"] },
-    { a: "reservas", say: "Actualiza la agenda.", click: true },
-    { a: "reservas", say: "Lee la hora pico de la noche.", read: 1 },
-    { a: "chat", say: "Queda atento al chat de WhatsApp." },
+    { a: "chat", say: `Lee el mensaje del cliente: "${text.length > 60 ? `${text.slice(0, 60)}…` : text}"` },
+    { a: "chat", say: "Entiende qué pide y qué datos faltan." },
+    { a: "chat", say: "Le responde por WhatsApp." },
   ],
 });
 const pourRun = (k, amount, drink) => ({
   key: `pour-${Date.now()}`, agents: ["vision", "inventario"],
-  apps: [{ id: "inv", tab: "ERP · Inventario", url: "erp/inventario/salidas", title: "Registrar salida de bodega", fields: [["motivo", "Motivo"], [k, `${PRODUCTS[k].name} (ml)`]], button: "Registrar salida",
-    rows: ["Salida registrada en el inventario", "Existencias actualizadas"] }],
+  apps: [
+    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-05", title: "CAM 05 · Barra · estante de licores", rowsNow: true, rows: [`Detecta: ${drink.toLowerCase()} servido`, `Botella de ${PRODUCTS[k].name.toLowerCase()}: bajó ${amount} ml`] },
+    { id: "inv", tab: "ERP · Inventario", url: "erp/inventario/salidas", title: "Registrar salida de bodega", fields: [["motivo", "Motivo"], [k, `${PRODUCTS[k].name} (ml)`]], button: "Registrar salida",
+    rows: ["Salida registrada en el inventario", "Existencias actualizadas"] },
+  ],
   steps: [
-    { a: "vision", say: `Ve en la cámara de la barra que sirven un ${drink.toLowerCase()}.` },
+    { a: "vision", say: "Entra a la cámara de la barra.", open: "cam" },
+    { a: "vision", say: `Ve que sirven un ${drink.toLowerCase()}.`, read: 0 },
+    { a: "vision", say: "Mide cuánto bajó la botella.", read: 1 },
     { a: "inventario", say: "Abre el ERP de inventario.", open: "inv" },
     { a: "inventario", say: "Escribe el motivo.", type: ["motivo", `${drink} servido`] },
     { a: "inventario", say: `Escribe los ${amount} ml de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] },
@@ -126,13 +120,15 @@ const bookRun = (r) => ({
 const batchRun = (b, cost, low) => ({
   key: `batch-${b.id}-${Date.now()}`, agents: ["vision", "inventario"],
   apps: [
+    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-05", title: "CAM 05 · Barra · estante de licores", rowsNow: true, rows: [`Detecta: preparan un batch de ${b.name}`, `Botellas usadas: ${Object.entries(b.uses).map(([k, a]) => `${ml(a)} de ${PRODUCTS[k].name.toLowerCase()}`).join(" y ")}`] },
     { id: "inv", tab: "ERP · Inventario", url: "erp/inventario/salidas", title: "Registrar salida de bodega", fields: [["motivo", "Motivo"], ...Object.keys(b.uses).map((k) => [k, `${PRODUCTS[k].name} (ml)`])], button: "Registrar salida",
       rows: ["Salida registrada en el inventario", `Costo de licor ${usd(cost)} · ${usd(cost / b.n)} por coctel`] },
     ...(low.length ? [{ id: "buy", tab: "ERP · Compras", url: "erp/compras/pedidos", title: "Pedido a proveedor", fields: [["prod", "Producto"], ["cant", "Cantidad"]], button: "Crear pedido", rows: ["Pedido en borrador, pendiente de aprobación del gerente"] }] : []),
   ],
   steps: [
-    { a: "vision", say: `Ve en la cámara de la barra que preparan un batch de ${b.name}.` },
-    { a: "vision", say: "Mide el nivel de cada botella antes y después del vertido." },
+    { a: "vision", say: "Entra a la cámara de la barra.", open: "cam" },
+    { a: "vision", say: `Ve que preparan un batch de ${b.name}.`, read: 0 },
+    { a: "vision", say: "Mide el nivel de cada botella antes y después del vertido.", read: 1 },
     { a: "inventario", say: "Toma control de la computadora y abre el ERP de inventario.", open: "inv" },
     { a: "inventario", say: "Escribe el motivo de la salida.", type: ["motivo", `Batch de ${b.name} × ${b.n}`] },
     ...Object.entries(b.uses).map(([k, amount]) => ({ a: "inventario", say: `Escribe los ${ml(amount)} de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] })),
@@ -256,7 +252,7 @@ function ReservaScene({ reservations, onBook, next }) {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
-  const [agentRun, setAgentRun] = useState(watchRun);
+  const [agentRun, setAgentRun] = useState(null); // los agentes solo actúan cuando llega un mensaje
   const [customer, setCustomer] = useState(0);
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
@@ -359,6 +355,7 @@ function ReservaScene({ reservations, onBook, next }) {
     if (!text || typing) return undefined;
     setDraft("");
     setMsgs((m) => [...m, { who: "u", text, at: hhmm() }]);
+    marks.current = null; setAgentRun(msgRun(text)); // si hay que revisar o reservar, ese guion lo reemplaza
     return ai ? askAi(text) : ruleReply(text);
   };
   const ruleReply = (text) => {
@@ -388,7 +385,7 @@ function ReservaScene({ reservations, onBook, next }) {
     setMsgs([]); setTyping(false); setDraft("");
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
-  const reset = () => { clearChat(); setCustomer(0); onBook(null); setAgentRun({ ...watchRun(), key: `watch-${Date.now()}` }); };
+  const reset = () => { clearChat(); setCustomer(0); onBook(null); setAgentRun(null); };
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
@@ -410,6 +407,27 @@ function ReservaScene({ reservations, onBook, next }) {
     reservations.forEach((r) => list.push({ time: r.time, name: r.name, pax: r.pax, table: r.table, fresh: true }));
     return list.sort((a, b) => a.time.localeCompare(b.time));
   }, [reservations]);
+
+  // La misma toma se ve en la tarjeta de abajo y dentro de la pantalla del agente, cuando entra a "Cámaras".
+  const salonCam = (
+            <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking" && view.checkStep === 1}>
+              <div className="absolute flex items-center justify-center rounded-[3px] border border-dashed border-[#F2C9A8] bg-[#9C5F43]/35 text-[9.5px] font-semibold tracking-[0.12em] text-white"
+                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>ESCENARIO</div>
+              {TABLES.map((t) => {
+                const mine = reservations.find((r) => r.table === t.id), offered = !mine && (view.phase === "offer" || view.phase === "name") && view.offer === t.id && atHour;
+                const free = atHour ? t.at === "f" && !mine : t.now === "f";
+                const color = mine ? "#FFFFFF" : free ? "#8FE0A0" : "#E0A98C";
+                return (
+                  <div key={t.id} className={`absolute rounded-[3px] transition-all duration-500 ${offered ? "demo-pulse" : ""}`}
+                    style={{ left: `${(t.x / 1280) * 100}%`, top: `${(t.y / 720) * 100}%`, width: `${(t.w / 1280) * 100}%`, height: `${(t.h / 720) * 100}%`, border: `${mine || offered ? 2.5 : 1.5}px ${free || mine ? "solid" : "dashed"} ${color}`, background: mine ? "rgba(255,255,255,.22)" : offered ? "rgba(143,224,160,.22)" : "transparent", opacity: atHour && !free && !mine ? 0.55 : 1 }}>
+                    <span className="absolute -top-[15px] left-0 whitespace-nowrap px-1 text-[9px] font-semibold leading-[14px]" style={{ background: color, color: "#0D1711" }}>
+                      {t.id} · {mine ? `${mine.name.split(" ")[0]} ${mine.time}` : `${t.seats} p`}
+                    </span>
+                  </div>
+                );
+              })}
+            </CameraVideo>
+  );
 
   return (
     <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
@@ -456,7 +474,7 @@ function ReservaScene({ reservations, onBook, next }) {
 
       {/* Lo que hace el sistema */}
       <div className="flex min-w-0 flex-col gap-4">
-        <AgentDesk run={agentRun} onMark={(m) => marks.current?.(m)} idle="Cuando el cliente pida una mesa, aquí se ve a los agentes revisar el sistema de reservas y la cámara." />
+        <AgentDesk run={agentRun} views={{ cam: salonCam }} onMark={(m) => marks.current?.(m)} idle="En espera. Los agentes empiezan a trabajar cuando el cliente envía un mensaje." />
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -470,23 +488,7 @@ function ReservaScene({ reservations, onBook, next }) {
             </ul>
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-            <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking" && view.checkStep === 1}>
-              <div className="absolute flex items-center justify-center rounded-[3px] border border-dashed border-[#F2C9A8] bg-[#9C5F43]/35 text-[9.5px] font-semibold tracking-[0.12em] text-white"
-                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>ESCENARIO</div>
-              {TABLES.map((t) => {
-                const mine = reservations.find((r) => r.table === t.id), offered = !mine && (view.phase === "offer" || view.phase === "name") && view.offer === t.id && atHour;
-                const free = atHour ? t.at === "f" && !mine : t.now === "f";
-                const color = mine ? "#FFFFFF" : free ? "#8FE0A0" : "#E0A98C";
-                return (
-                  <div key={t.id} className={`absolute rounded-[3px] transition-all duration-500 ${offered ? "demo-pulse" : ""}`}
-                    style={{ left: `${(t.x / 1280) * 100}%`, top: `${(t.y / 720) * 100}%`, width: `${(t.w / 1280) * 100}%`, height: `${(t.h / 720) * 100}%`, border: `${mine || offered ? 2.5 : 1.5}px ${free || mine ? "solid" : "dashed"} ${color}`, background: mine ? "rgba(255,255,255,.22)" : offered ? "rgba(143,224,160,.22)" : "transparent", opacity: atHour && !free && !mine ? 0.55 : 1 }}>
-                    <span className="absolute -top-[15px] left-0 whitespace-nowrap px-1 text-[9px] font-semibold leading-[14px]" style={{ background: color, color: "#0D1711" }}>
-                      {t.id} · {mine ? `${mine.name.split(" ")[0]} ${mine.time}` : `${t.seats} p`}
-                    </span>
-                  </div>
-                );
-              })}
-            </CameraVideo>
+            {salonCam}
             <div className="flex flex-col gap-4">
               <div>
                 <Label>{atHour ? `Mesas libres a las ${view.time}` : "Mesas libres ahora"}</Label>
@@ -579,7 +581,7 @@ const costOf = (uses) => Object.entries(uses).reduce((s, [k, amount]) => s + (am
 
 function BarScene({ stock, setStock, log, addLog, next }) {
   const [pouring, setPouring] = useState(null);
-  const [agentRun, setAgentRun] = useState(() => pourRun(...POURS[POURS.length - 1]));
+  const [agentRun, setAgentRun] = useState(null); // actúa cuando la cámara ve servir o preparar algo
   // El inventario se descuenta cuando el agente registra la salida en el ERP, no antes.
   const marks = useRef(null), busy = useRef(false);
   const start = (run, apply) => {
@@ -613,20 +615,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   const low = Object.keys(PRODUCTS).filter((k) => totalMl(stock[k]) < PRODUCTS[k].par);
   const value = Object.keys(PRODUCTS).reduce((s, k) => s + (totalMl(stock[k]) / BOTTLE_ML) * PRODUCTS[k].cost, 0);
 
-  return (
-    <div className="flex flex-col gap-5">
-    <AgentDesk run={agentRun} onMark={(m) => marks.current?.(m)} idle="Prepara un batch y aquí se ve al agente registrar la salida de licor en el ERP." />
-    <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Card>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>Cámara de la barra</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Apunta al estante de licores: cuenta las botellas y estima cuánto queda en cada una.</p>
-            </div>
-            <span className="text-[12px] text-[#565A52]"><b className="th-display text-[24px] text-[#13241A]">{bottles}</b> botellas con contenido</span>
-          </div>
-          <div className="mt-4">
+  const barCam = (
             <CameraVideo src={ASSET("barra.mp4")} poster={ASSET("barra.jpg")} drift={[-25.5, 3.4]} label="CAM 05 · BARRA · ESTANTE DE LICORES" scanning={Boolean(pouring)}>
               {Object.entries(PRODUCTS).flatMap(([k, p]) => p.xs.map((cx, i) => {
                 const level = stock[k][i], empty = level < 0.5, lowB = level < 40;
@@ -640,6 +629,23 @@ function BarScene({ stock, setStock, log, addLog, next }) {
                 );
               }))}
             </CameraVideo>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+    <AgentDesk run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
+    <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Cámara de la barra</CardTitle>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Apunta al estante de licores: cuenta las botellas y estima cuánto queda en cada una.</p>
+            </div>
+            <span className="text-[12px] text-[#565A52]"><b className="th-display text-[24px] text-[#13241A]">{bottles}</b> botellas con contenido</span>
+          </div>
+          <div className="mt-4">
+            {barCam}
           </div>
           <p className="mt-3 text-[12px] text-[#5C6059]">Video real de referencia. El conteo y los niveles son simulados para la demo.</p>
         </Card>

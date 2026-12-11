@@ -18,7 +18,8 @@ export const AGENTS = {
 
 const EMPTY = { app: null, vals: {}, shown: {}, seen: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };
 
-export default function AgentDesk({ run, idle, onMark, focus }) {
+// views = { idDeApp: <nodo> }: contenido en vivo (p. ej. el video de la cámara) que se muestra dentro de esa pestaña.
+export default function AgentDesk({ run, idle, onMark, focus, views }) {
   const [st, setSt] = useState(EMPTY);
   const screen = useRef(null), logBox = useRef(null), markRef = useRef(onMark);
   markRef.current = onMark;
@@ -131,7 +132,7 @@ export default function AgentDesk({ run, idle, onMark, focus }) {
               {working ? <><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E0553D]" />Controla: {working}</> : st.done ? "Tarea terminada" : "Sin actividad"}
             </span>
           </div>
-          {run && (
+          {run?.apps.length > 0 && (
             <div className="flex gap-px overflow-x-auto bg-[#DFDFDA] pt-1.5 pl-1.5">
               {run.apps.map((a) => (
                 <span key={a.id} data-t={`tab:${a.id}`} className={`whitespace-nowrap rounded-t-[4px] px-3 py-1 text-[11.5px] ${a.id === st.app ? "bg-white font-medium text-[#13241A]" : "bg-[#EDEDE9] text-[#6C7067]"}`}>{a.tab}</span>
@@ -142,7 +143,7 @@ export default function AgentDesk({ run, idle, onMark, focus }) {
             {!app && (
               <div className="flex min-h-[268px] flex-col items-center justify-center gap-2 px-6 text-center text-[12.5px] text-[#8A8D85]">
                 <Bot size={22} strokeWidth={1.4} />
-                {run ? "El agente está por abrir el sistema…" : idle}
+                {!run ? idle : run.apps.length ? "El agente está por abrir el sistema…" : "Para este mensaje no hace falta la computadora: el agente responde directo en el chat."}
               </div>
             )}
             {app && (
@@ -150,6 +151,7 @@ export default function AgentDesk({ run, idle, onMark, focus }) {
                 <div className="flex items-center gap-1.5 border-b border-[#EEEEEA] px-3 py-1.5 text-[11px] text-[#6C7067]"><Lock size={10} />{app.url}</div>
                 <div className="px-4 py-3">
                   <div className="text-[13.5px] font-medium text-[#13241A]">{app.title}</div>
+                  {views?.[app.id] && <div className="mt-2.5">{views[app.id]}</div>}
                   {app.fields?.length > 0 && (
                     <div className="mt-2.5 grid gap-x-3 gap-y-2 sm:grid-cols-2">
                       {app.fields.map(([id, label]) => {

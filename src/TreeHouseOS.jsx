@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
-  ArrowRight, BarChart3, CalendarClock, CalendarDays, Camera, Check, Clock, LayoutGrid, MapPin, Minus,
+  ArrowRight, BarChart3, CalendarClock, CirclePlay, CalendarDays, Camera, Check, Clock, LayoutGrid, MapPin, Minus,
   PhoneCall, Play, Plus, Receipt, RotateCcw, Send, Users, UtensilsCrossed, X,
 } from "lucide-react";
 import {
@@ -9,6 +9,7 @@ import {
 } from "recharts";
 import CamerasView from "./CamerasView.jsx";
 import MenuView from "./MenuView.jsx";
+import DemoView from "./DemoView.jsx";
 import LiveCall from "./voice/LiveCall.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
 
@@ -89,6 +90,7 @@ const EVENT = { id: "RS-1212", date: "Sáb 12 dic", time: "20:00", name: "Daniel
 
 /* ───────────── Shell ───────────── */
 const NAV = [
+  { id: "demo", label: "Demo", title: "Demo guiada", icon: CirclePlay },
   { id: "floor", label: "Salón", title: "Salón y cuentas", icon: LayoutGrid },
   { id: "insights", label: "Insights", title: "Insights y backoffice", icon: BarChart3 },
   { id: "menu", label: "Menú", title: "Menú y propuestas del chef", icon: UtensilsCrossed },
@@ -97,7 +99,7 @@ const NAV = [
 ];
 
 export default function TreeHouseOS() {
-  const [activeTab, setActiveTab] = useState("floor");
+  const [activeTab, setActiveTab] = useState("demo");
   const [eventBooked, setEventBooked] = useState(true);
   const [liveEvents, setLiveEvents] = useState([]); // reservas creadas por el agente en llamadas en vivo
   const events = [...liveEvents, ...(eventBooked ? [EVENT] : [])];
@@ -164,6 +166,7 @@ export default function TreeHouseOS() {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={activeTab} className="absolute inset-0"
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
+                {activeTab === "demo" && <DemoView onReservation={(r) => setLiveEvents((l) => [r, ...l.filter((x) => x.channel !== r.channel)])} />}
                 {activeTab === "floor" && <FloorView events={events} />}
                 {activeTab === "insights" && <InsightsView />}
                 {activeTab === "menu" && <MenuView />}
@@ -257,14 +260,14 @@ function FloorView({ events }) {
               </ul>
               {events.length > 0 && (
                 <>
-                  <SideLabel className="mt-5">Tomadas por el agente de voz</SideLabel>
+                  <SideLabel className="mt-5">Tomadas por el asistente</SideLabel>
                   <div className="flex flex-col gap-2">
                     {events.map((ev) => (
                       <div key={ev.id} className="rounded-md border border-[#D3D9D3] bg-white p-3">
                         <div className="flex items-baseline justify-between gap-2 text-[13px]"><span className="font-semibold text-[#13241A]">{ev.date} · {ev.time}</span><span className="shrink-0 text-[11px] text-[#6C7067]">{ev.id}</span></div>
                         <div className="mt-1 text-[13px]">{ev.name}</div>
                         <div className="text-[11.5px] text-[#6C7067]">{ev.pax} pers. · {ev.space} · Mesa {ev.table}{ev.note ? ` · ${ev.note}` : ""}</div>
-                        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[#9C5F43]"><PhoneCall size={12} strokeWidth={1.6} /> {ev.live ? "Llamada en vivo" : "Llamada de ejemplo"} · confirmada por WhatsApp</div>
+                        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[#9C5F43]"><PhoneCall size={12} strokeWidth={1.6} /> {ev.channel || (ev.live ? "Llamada en vivo" : "Llamada de ejemplo")} · confirmada por WhatsApp</div>
                       </div>
                     ))}
                   </div>

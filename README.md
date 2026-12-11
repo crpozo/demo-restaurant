@@ -4,6 +4,7 @@ Prototipo de sistema operativo para restaurante hecho para TreeHouse Cumbayá. T
 
 - **Salón y cuentas:** plano isométrico de mesas con comensales y grupos en espera en la entrada, cuentas y órdenes.
 - **Insights y backoffice:** demanda prevista frente a personal, mermas por cámara y P&L.
+- **Demo:** recorrido guiado en tres pasos. (1) Un cliente escribe por un chat con formato de WhatsApp y el asistente cruza las reservas del sistema con la cámara cenital de las mesas antes de ofrecer una. (2) Una cámara apunta al estante de licores: cuenta botellas, descuenta cada batch de cocteles y avisa cuando falta producto. (3) La cuenta se cobra y se emite la factura electrónica al SRI desde el mismo sistema, sin Contífico. El chat responde con reglas fijas, y las detecciones y el envío al SRI son simulados.
 - **Menú:** qué eligen y qué valoran los comensales, qué hacer con cada plato, propuestas semanales de menú del chef y platos nuevos para probar.
 - **Cámaras:** aforo por zona, desperdicio y pronóstico de preparación, sobre fotos reales de referencia con detección simulada.
 - **Agente de voz:** llamada en vivo con el micrófono usando la [Voice Agent API de AssemblyAI](https://www.assemblyai.com/docs/voice-agents/voice-agent-api), más una llamada de ejemplo grabada.
@@ -55,3 +56,6 @@ Las fotos de `public/cameras/` son de referencia y vienen de Pexels (licencia Pe
 - `salon.jpg`: Adrien Olichon, https://www.pexels.com/photo/people-in-a-bar-2387675/
 - `barra.jpg`: Pavel Danilyuk, https://www.pexels.com/photo/bartender-talking-to-customers-with-glass-of-beer-in-hand-5858034/
 - `cocina.jpg`: Aqil Faisal, https://www.pexels.com/photo/people-cooking-in-industrial-kitchen-13971183/
+
+
+Los videos de `public/demo/` también son de referencia y vienen de Pexels: `mesas.mp4` (video 34344023) y `barra.mp4` (video 10374967, de RDNE Stock project). Si se reemplazan por tomas propias, hay que ajustar los marcos en `src/DemoView.jsx` (`TABLES`, `PRODUCTS` y el valor `drift` de cada cámara).

@@ -1,0 +1,680 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Camera, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+
+/* Vista · Demo guiada en tres escenas:
+   1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
+   2) cámara de la barra: inventario de licores y batches de cocteles;
+   3) ventas y factura electrónica.
+   Los videos son tomas reales de referencia (Pexels). Las detecciones, el chat y el envío al SRI son simulados. */
+
+const usd = (n) => new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" }).format(n);
+const usd0 = (n) => new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+const ml = (n) => `${new Intl.NumberFormat("es-EC").format(Math.round(n))} ml`;
+const hhmm = (d = new Date()) => d.toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false });
+const ASSET = (f) => `${import.meta.env.BASE_URL}demo/${f}`;
+
+/* ───────────── Video de cámara con marcos que siguen la toma ───────────── */
+// La toma se mueve despacio y el clip va y vuelve; los marcos se desplazan lo mismo que la imagen.
+function CameraVideo({ src, poster, drift, label, children, scanning }) {
+  const video = useRef(null), layer = useRef(null);
+  useEffect(() => {
+    let raf;
+    const tick = () => {
+      const v = video.current;
+      if (v && v.duration && layer.current) {
+        const half = v.duration / 2, t = v.currentTime;
+        const p = t <= half ? t / half : 2 - t / half;
+        layer.current.style.transform = `translate(${drift[0] * p}%, ${drift[1] * p}%)`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [drift]);
+  return (
+    <div className="relative self-start overflow-hidden rounded-md bg-[#0D1711]">
+      <video ref={video} src={src} poster={poster} autoPlay muted loop playsInline className="block w-full" />
+      <div ref={layer} className="absolute inset-0 will-change-transform">{children}</div>
+      {scanning && <div className="demo-scan pointer-events-none absolute inset-x-0 h-16 bg-gradient-to-b from-transparent via-white/25 to-transparent" />}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-[#0D1711]/85 to-transparent px-3 pb-6 pt-2 text-[10.5px] tracking-[0.06em] text-white">
+        <span className="flex items-center gap-1.5"><Camera size={12} strokeWidth={1.6} />{label}</span>
+        <span className="flex items-center gap-1.5"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E0553D]" />EN VIVO</span>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Escena 1 · datos ───────────── */
+// Mesas marcadas sobre la toma (coordenadas en una imagen de 1280 × 720).
+// now: "o" ocupada / "f" libre en este momento · at: "r" reservada / "f" libre a la hora pedida.
+const TABLES = [
+  ["V1", "Ventana", 4, 118, 165, 150, 95, "o", "r"], ["V2", "Ventana", 4, 100, 288, 165, 105, "o", "f"], ["V3", "Ventana", 4, 122, 425, 150, 90, "o", "r"],
+  ["S1", "Salón", 4, 375, 88, 130, 60, "o", "r"], ["S2", "Salón", 4, 535, 88, 110, 60, "o", "r"], ["S3", "Salón", 12, 365, 195, 265, 225, "o", "r"],
+  ["S4", "Salón", 6, 415, 515, 90, 80, "o", "r"], ["S5", "Salón", 2, 575, 458, 75, 70, "f", "r"],
+  ["T1", "Terraza", 2, 775, 85, 80, 62, "o", "r"], ["T2", "Terraza", 2, 900, 85, 75, 62, "f", "r"], ["T3", "Terraza", 2, 1050, 85, 80, 62, "o", "r"],
+  ["T4", "Terraza", 10, 715, 195, 240, 225, "o", "r"], ["T5", "Terraza", 4, 1055, 180, 125, 100, "o", "r"], ["T6", "Terraza", 4, 1060, 315, 125, 100, "o", "r"],
+  ["B1", "Balcón", 4, 735, 448, 75, 70, "f", "f"], ["B2", "Balcón", 2, 905, 455, 75, 62, "o", "r"],
+].map(([id, zone, seats, x, y, w, h, now, at]) => ({ id, zone, seats, x, y, w, h, now, at }));
+const ZONE_ORDER = ["Ventana", "Salón", "Terraza", "Balcón"];
+const OFFER = { ventana: "V2", balcon: "B1" };
+const BOOKED = [
+  ["19:30", "Familia Jaramillo", 4, "V1"], ["19:30", "Cena Kushki", 10, "T4"], ["20:00", "Lucía Montalvo", 4, "S1"], ["20:00", "Esteban Cordero", 4, "T5"],
+  ["20:00", "Cumpleaños Vásconez", 12, "S3"], ["20:15", "María Paz Egas", 2, "T1"], ["20:30", "Diego Salazar", 4, "T6"], ["20:30", "Carolina Baquero", 4, "V3"],
+];
+
+/* ───────────── Escena 1 · entender el mensaje ───────────── */
+const WORDS = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\b(un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b/g, (w) => WORDS[w]);
+
+function understand(text) {
+  const t = norm(text), out = {};
+  let rest = t;
+  const tm = t.match(/(?:a las|a la|las|tipo|como a las)\s*(\d{1,2})(?:[:.h](\d{2}))?/) || t.match(/(\d{1,2})[:h.](\d{2})/) || t.match(/(\d{1,2})\s*(?:pm|am|de la noche|de la tarde)/);
+  if (tm) {
+    let h = Number(tm[1]);
+    const m = tm[2] ? Number(tm[2]) : /y media/.test(t) ? 30 : 0;
+    if (h >= 1 && h <= 11 && !/\bam\b|de la manana/.test(t)) h += 12;
+    if (h <= 23 && m <= 59) { out.time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`; rest = t.replace(tm[0], " "); }
+  }
+  rest = rest.replace(/\b1 (mesa|reserva|mesita)\b/g, " ").replace(/\bde 1\b/g, " "); // "una mesa" y "de una" no son personas
+  const pm = rest.match(/(?:para|somos|seriamos|mesa de|mesa para)\s*(\d{1,2})\b/) || rest.match(/(\d{1,2})\s*(?:personas|pers|pax|adultos|amigos)/) || rest.match(/\b(\d{1,2})\b/);
+  if (pm && Number(pm[1]) >= 1 && Number(pm[1]) <= 40) out.pax = Number(pm[1]);
+  const day = t.match(/\b(hoy|manana|miercoles|jueves|viernes|sabado|domingo)\b/);
+  if (day) out.day = { manana: "mañana", miercoles: "el miércoles", sabado: "el sábado" }[day[1]] || (day[1] === "hoy" ? "hoy" : `el ${day[1]}`);
+  const zone = t.match(/\b(terraza|balcon|ventana|salon)\b/);
+  if (zone) out.zone = zone[1];
+  out.no = /\bno\b/.test(t);
+  out.yes = /\b(si|ya|dale|perfecto|listo|bueno|de 1|claro|ok|okay|hazme|reservame|reservala|separame|separala|me interesa|esa|ese|me sirve)\b/.test(t);
+  return out;
+}
+const cleanName = (text) => text.replace(/^(a nombre de|soy|me llamo|es|de)\s+/i, "").replace(/[.!]+$/, "").trim().split(/\s+/).slice(0, 3)
+  .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+
+const CHECK_STEPS = ["Reservas del sistema a esa hora", "Cámara: distribución de mesas de hoy", "Cruce de reservas y mesas"];
+
+/* ───────────── Escena 1 ───────────── */
+function ReservaScene({ reservation, onBook, next }) {
+  const [msgs, setMsgs] = useState([]);
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
+  const ctx = useRef({ phase: "start", declined: [] });
+  const timers = useRef([]);
+  const endRef = useRef(null);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [msgs.length, typing]);
+
+  const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
+  const sync = (extra = {}) => setView((v) => ({ ...v, phase: ctx.current.phase, time: ctx.current.time, pax: ctx.current.pax, offer: ctx.current.offer || null, ...extra }));
+  const bot = (text, delay = 900) => { setTyping(true); later(() => { setTyping(false); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); }, delay); };
+
+  const tableText = (key) => (key === "ventana" ? "al lado de la ventana" : "en el balcón, con vista al jardín");
+  const offer = (key, lead) => {
+    const c = ctx.current;
+    c.offer = key; c.phase = "offer";
+    const size = c.pax > 4 ? `uniendo dos mesas para ${c.pax}` : `para ${c.pax}`;
+    bot(`${lead} ${key === "ventana" ? `tengo libre la mesa ${OFFER.ventana} ${tableText(key)}, ${size}. ¿Te interesa?` : `justo tengo la mesa ${OFFER.balcon} ${tableText(key)}, ${size}. ¿Te la separo?`}`, 1100);
+    sync();
+  };
+  const full = (zone) => (zone === "terraza"
+    ? `Lo siento, la terraza está colapsada a las ${ctx.current.time}: las 6 mesas están reservadas. Pero`
+    : `Lo siento, el salón está lleno a las ${ctx.current.time}: hay un cumpleaños de 12 y el resto está reservado. Pero`);
+  const propose = (pref) => {
+    const c = ctx.current;
+    if (pref === "terraza" || pref === "salon") return offer(c.declined.includes("balcon") ? "ventana" : pref === "terraza" ? "balcon" : "ventana", full(pref));
+    if (pref === "balcon") return offer("balcon", `Listo. Revisé las reservas y la cámara: a las ${c.time}`);
+    offer("ventana", `Listo. Revisé las reservas y la cámara del salón: a las ${c.time}`);
+  };
+  const check = () => {
+    const c = ctx.current;
+    c.phase = "checking"; sync({ checkStep: 0 });
+    setTyping(true);
+    later(() => setView((v) => ({ ...v, checkStep: 1 })), 900);
+    later(() => setView((v) => ({ ...v, checkStep: 2 })), 1800);
+    later(() => { setView((v) => ({ ...v, checkStep: 3 })); propose(c.zone); }, 2600);
+  };
+  const askMissing = (greet) => {
+    const c = ctx.current;
+    c.phase = "details";
+    if (c.pax > 12) { c.pax = null; bot("Para más de 12 personas te atiende el equipo de eventos, que te escribe por este chat. Si quieres una mesa, ¿para cuántos sería?"); return sync(); }
+    if (c.pax && c.time) return check();
+    bot(`${greet ? "¡Hola! De una. Cuéntame un poquito más: " : ""}${!c.pax && !c.time ? "¿para cuántas personas y a qué hora?" : !c.pax ? "¿para cuántas personas sería?" : "¿a qué hora les espero?"}`);
+    sync();
+  };
+
+  const send = (raw) => {
+    const text = raw.trim();
+    if (!text || typing) return;
+    setDraft("");
+    setMsgs((m) => [...m, { who: "u", text, at: hhmm() }]);
+    const c = ctx.current, u = understand(text);
+    if (c.phase === "start" || c.phase === "details") {
+      if (u.pax) c.pax = u.pax; if (u.time) c.time = u.time; if (u.day) c.day = u.day; if (u.zone) c.zone = u.zone;
+      c.day = c.day || "hoy";
+      return askMissing(c.phase === "start");
+    }
+    if (c.phase === "offer") {
+      if (u.zone && u.zone !== c.offer) return propose(u.zone);
+      if (u.no && !u.yes) {
+        c.declined.push(c.offer);
+        const other = c.offer === "ventana" ? "balcon" : "ventana";
+        if (c.declined.includes(other)) { c.declined = []; return bot(`A las ${c.time} son las dos que tengo: ventana o balcón. Si se libera la terraza te aviso por aquí. ¿Te separo alguna?`); }
+        return offer(other, "Sin problema. También");
+      }
+      if (u.yes) { c.phase = "name"; bot("De una. ¿A nombre de quién hago la reserva?"); return sync(); }
+      return bot(`¿Te separo la mesa ${tableText(c.offer)}?`);
+    }
+    if (c.phase === "name") {
+      const name = cleanName(text) || "Cliente";
+      const zone = c.offer === "ventana" ? "Ventana" : "Balcón";
+      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time, name, pax: c.pax, space: zone, table: OFFER[c.offer], live: true, channel: "Chat de WhatsApp" };
+      c.phase = "done";
+      onBook(r);
+      bot(`Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table} ${tableText(c.offer).split(",")[0]}, ${c.day} a las ${c.time}, para ${c.pax}. Te escribo una hora antes para recordarte. ¡Te esperamos en TreeHouse!`, 1200);
+      return sync();
+    }
+    bot("A la orden. ¡Que tengas un lindo día!");
+  };
+
+  const reset = () => {
+    timers.current.forEach(clearTimeout); timers.current = [];
+    ctx.current = { phase: "start", declined: [] };
+    setMsgs([]); setTyping(false); setDraft(""); onBook(null);
+    setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
+  };
+
+  const chips = typing ? [] : {
+    start: ["Hola, quiero reservar una mesa"],
+    details: ["Para 4, hoy a las 8 de la noche"],
+    offer: view.offer === "ventana" ? ["No, yo quiero en la terraza", "Sí, esa me sirve"] : ["Ya, perfecto, hazme la reserva", "Mejor al lado de la ventana"],
+    name: ["A nombre de Carlos"],
+  }[view.phase] || [];
+
+  const atHour = view.checkStep >= 3; // ya se cruzó con las reservas de la hora pedida
+  const zones = ZONE_ORDER.map((z) => {
+    const all = TABLES.filter((t) => t.zone === z);
+    const free = all.filter((t) => (atHour ? t.at === "f" && reservation?.table !== t.id : t.now === "f")).length;
+    return { z, total: all.length, free };
+  });
+  const rows = useMemo(() => {
+    const list = BOOKED.map(([time, name, pax, table]) => ({ time, name, pax, table }));
+    if (reservation) list.push({ time: reservation.time, name: reservation.name, pax: reservation.pax, table: reservation.table, fresh: true });
+    return list.sort((a, b) => a.time.localeCompare(b.time));
+  }, [reservation]);
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+      {/* Teléfono */}
+      <div className="mx-auto w-full max-w-[380px]">
+        <div className="flex h-[640px] flex-col overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
+          <div className="flex items-center gap-3 bg-[#13241A] px-4 py-3 text-white">
+            <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-[14px] font-semibold">TreeHouse Cumbayá</span>
+              <span className="block text-[11.5px] text-[#A9B4AD]">{typing ? "escribiendo…" : "en línea · asistente de reservas"}</span>
+            </span>
+            <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#A9B4AD] hover:text-white"><RotateCcw size={16} /></button>
+          </div>
+          <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
+            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">Chat de demostración, con el formato de WhatsApp</li>
+            {msgs.map((m, i) => (
+              <li key={i} className={`flex ${m.who === "u" ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[84%] rounded-lg px-3 py-2 text-[13.5px] leading-snug shadow-sm ${m.who === "u" ? "rounded-tr-sm bg-[#DDEEDD] text-[#13241A]" : "rounded-tl-sm bg-white text-[#13241A]"}`}>
+                  {m.text}
+                  <span className="ml-2 inline-flex translate-y-0.5 items-center gap-0.5 text-[10px] text-[#8A8D83]">{m.at}{m.who === "u" && <CheckCheck size={12} className="text-[#4F8FB0]" />}</span>
+                </div>
+              </li>
+            ))}
+            {typing && <li className="flex justify-start"><div className="flex gap-1 rounded-lg rounded-tl-sm bg-white px-3 py-3 shadow-sm">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
+            <li ref={endRef} aria-hidden="true" />
+          </ol>
+          {chips.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+              {chips.map((c) => <button key={c} onClick={() => send(c)} className="rounded-full border border-[#13241A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#13241A] transition-colors hover:bg-[#13241A] hover:text-white">{c}</button>)}
+            </div>
+          )}
+          <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className="flex items-center gap-2 bg-[#F4F1EC] px-3 pb-3">
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Escribe un mensaje" aria-label="Mensaje"
+              className="min-w-0 flex-1 rounded-full border border-[#E4E4E0] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
+            <button type="submit" aria-label="Enviar" disabled={!draft.trim() || typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
+          </form>
+        </div>
+        <p className="mt-3 text-center text-[12px] text-[#6C7067]">Toca las respuestas sugeridas o escribe lo que quieras.</p>
+      </div>
+
+      {/* Lo que hace el sistema */}
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Lo que ve el asistente</CardTitle>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">La distribución de mesas cambia en el día. La cámara la lee y el asistente la cruza con las reservas antes de ofrecer una mesa.</p>
+            </div>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#565A52]">
+              {(atHour ? [["#E0A98C", `Reservada a las ${view.time}`], ["#8FE0A0", `Libre a las ${view.time}`]] : [["#E0A98C", "Ocupada ahora"], ["#8FE0A0", "Libre ahora"]]).map(([c, l]) => (
+                <li key={l} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: c }} />{l}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
+            <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking"}>
+              {TABLES.map((t) => {
+                const mine = reservation?.table === t.id, offered = !reservation && view.phase !== "checking" && view.offer && OFFER[view.offer] === t.id && atHour;
+                const free = atHour ? t.at === "f" && !mine : t.now === "f";
+                const color = mine ? "#FFFFFF" : free ? "#8FE0A0" : "#E0A98C";
+                return (
+                  <div key={t.id} className={`absolute rounded-[3px] transition-all duration-500 ${offered ? "demo-pulse" : ""}`}
+                    style={{ left: `${(t.x / 1280) * 100}%`, top: `${(t.y / 720) * 100}%`, width: `${(t.w / 1280) * 100}%`, height: `${(t.h / 720) * 100}%`, border: `${mine || offered ? 2.5 : 1.5}px ${free || mine ? "solid" : "dashed"} ${color}`, background: mine ? "rgba(255,255,255,.22)" : offered ? "rgba(143,224,160,.22)" : "transparent", opacity: atHour && !free && !mine ? 0.55 : 1 }}>
+                    <span className="absolute -top-[15px] left-0 whitespace-nowrap px-1 text-[9px] font-semibold leading-[14px]" style={{ background: color, color: "#0D1711" }}>
+                      {t.id} · {mine ? `${reservation.name.split(" ")[0]} ${reservation.time}` : `${t.seats} p`}
+                    </span>
+                  </div>
+                );
+              })}
+            </CameraVideo>
+            <div className="flex flex-col gap-4">
+              <div>
+                <Label>{atHour ? `Mesas libres a las ${view.time}` : "Mesas libres ahora"}</Label>
+                <ul className="flex flex-col gap-2 text-[12.5px]">
+                  {zones.map(({ z, total, free }) => (
+                    <li key={z} className="grid grid-cols-[72px_1fr_auto] items-center gap-3">
+                      <span>{z}</span>
+                      <span className="h-1.5 rounded bg-[#EEEEEA]"><span className="block h-1.5 rounded bg-[#C99672] transition-[width] duration-500" style={{ width: `${((total - free) / total) * 100}%` }} /></span>
+                      <span className={free ? "font-semibold text-[#2F6B42]" : "text-[#9C5F43]"}>{free ? `${free} libre${free > 1 ? "s" : ""}` : "llena"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <Label>Qué revisó para responder</Label>
+                <ol className="flex flex-col gap-1.5 text-[12.5px]">
+                  {CHECK_STEPS.map((s, i) => {
+                    const done = view.checkStep > i, doing = view.checkStep === i;
+                    return (
+                      <li key={s} className={`flex items-center gap-2 ${done ? "text-[#13241A]" : doing ? "text-[#9C5F43]" : "text-[#B4B0A4]"}`}>
+                        <span className={`flex h-4 w-4 items-center justify-center rounded-full border text-[9px] ${done ? "border-[#13241A] bg-[#13241A] text-white" : "border-current"}`}>{done ? <Check size={10} /> : i + 1}</span>
+                        {s}{doing ? "…" : ""}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+              <p className="border-t border-[#EEEEEA] pt-3 text-[12px] leading-relaxed text-[#5C6059]">Hoy la cámara detecta <b className="font-semibold text-[#13241A]">dos mesas largas armadas</b> (S3 y T4, con mesas unidas), distinto al plano del mediodía. Sin la cámara, el sistema ofrecería mesas que ya no existen.</p>
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>Reservas en el sistema</CardTitle>
+            {reservation && <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: barra e inventario <ArrowRight size={14} /></button>}
+          </div>
+          <table className="mt-3 w-full text-[12.5px]">
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.time}${r.table}`} className={`border-t border-[#EEEEEA] first:border-0 ${r.fresh ? "bg-[#EEF6EF]" : ""}`}>
+                  <td className="w-[58px] py-2 pl-2 font-semibold text-[#13241A]">{r.time}</td>
+                  <td className="py-2">{r.name}{r.fresh && <span className="ml-2 inline-flex items-center gap-1 rounded-[3px] bg-[#13241A] px-1.5 py-0.5 text-[10.5px] font-medium text-white"><MessageCircle size={10} /> Nueva · por chat</span>}</td>
+                  <td className="w-[64px] py-2 text-right text-[#6A6F6A]">{r.pax} pers.</td>
+                  <td className="w-[64px] py-2 pr-2 text-right text-[#6A6F6A]">Mesa {r.table}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {reservation && <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] text-[#5C6059]">La reserva {reservation.id} también aparece en la pestaña Salón. Nadie del equipo tuvo que contestar.</p>}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Escena 2 · barra ───────────── */
+const BOTTLE_ML = 750;
+// Posiciones de cada botella sobre la toma (centro x en una imagen de 960 × 600; fila 0 arriba, 1 abajo).
+const PRODUCTS = {
+  gin: { name: "Gin", row: 0, xs: [290, 375, 455], par: 1500, cost: 22 },
+  tequila: { name: "Tequila blanco", row: 0, xs: [540, 620, 705], par: 1500, cost: 28 },
+  bitter: { name: "Bitter rojo", row: 0, xs: [790], par: 500, cost: 24 },
+  vodka: { name: "Vodka", row: 0, xs: [945, 1030, 1115, 1185], par: 1500, cost: 16 },
+  ron: { name: "Ron añejo", row: 1, xs: [80, 160, 245, 325, 405], par: 2250, cost: 18 },
+  whisky: { name: "Whisky", row: 1, xs: [490, 570, 655, 745], par: 1500, cost: 32 },
+  triple: { name: "Triple sec", row: 1, xs: [880, 960, 1065, 1155], par: 1500, cost: 14 },
+};
+const INITIAL_STOCK = { gin: [100, 100, 55], tequila: [100, 80, 35], bitter: [70], vodka: [100, 100, 100, 45], ron: [100, 100, 100, 100, 60], whisky: [100, 100, 90, 40], triple: [100, 100, 75, 30] };
+const BATCHES = [
+  { id: "margarita", name: "Margarita", n: 20, price: 11, uses: { tequila: 1000, triple: 500 } },
+  { id: "mojito", name: "Mojito", n: 20, price: 11, uses: { ron: 1000 } },
+  { id: "gintonic", name: "Gin tonic", n: 20, price: 11, uses: { gin: 1000 } },
+  { id: "mule", name: "Apple mule", n: 20, price: 14, uses: { vodka: 1000 } },
+];
+const POURS = [["gin", 50, "Gin tonic"], ["ron", 50, "Mojito"], ["tequila", 50, "Margarita"], ["whisky", 45, "Old fashion"], ["bitter", 30, "Negroni"]];
+const totalMl = (levels) => levels.reduce((s, l) => s + l, 0) * (BOTTLE_ML / 100);
+// Descuenta mililitros empezando por la botella abierta (la de menor nivel con contenido).
+function consume(stock, uses) {
+  const next = { ...stock };
+  Object.entries(uses).forEach(([k, amount]) => {
+    const levels = [...next[k]];
+    let left = (amount / BOTTLE_ML) * 100;
+    for (let i = levels.length - 1; i >= 0 && left > 0.01; i--) { const take = Math.min(levels[i], left); levels[i] -= take; left -= take; }
+    next[k] = levels;
+  });
+  return next;
+}
+const costOf = (uses) => Object.entries(uses).reduce((s, [k, amount]) => s + (amount / BOTTLE_ML) * PRODUCTS[k].cost, 0);
+
+function BarScene({ stock, setStock, log, addLog, next }) {
+  const [pouring, setPouring] = useState(null);
+  useEffect(() => {
+    let i = 0;
+    const t = setInterval(() => {
+      const [k, amount, drink] = POURS[i++ % POURS.length];
+      setStock((s) => (totalMl(s[k]) > 300 ? consume(s, { [k]: amount }) : s));
+      addLog({ text: `${drink} servido`, detail: `−${amount} ml de ${PRODUCTS[k].name.toLowerCase()}` });
+    }, 7000);
+    return () => clearInterval(t);
+  }, []);
+  const make = (b) => {
+    if (pouring) return;
+    setPouring(b.id);
+    setTimeout(() => {
+      setStock((s) => consume(s, b.uses));
+      const cost = costOf(b.uses);
+      addLog({ text: `Batch de ${b.name} × ${b.n}`, detail: `${Object.entries(b.uses).map(([k, a]) => `${ml(a)} de ${PRODUCTS[k].name.toLowerCase()}`).join(" + ")} · costo de licor ${usd(cost)} (${usd(cost / b.n)} por coctel)`, big: true });
+      setPouring(null);
+    }, 1600);
+  };
+  const bottles = Object.values(stock).reduce((n, l) => n + l.filter((x) => x > 0.5).length, 0);
+  const low = Object.keys(PRODUCTS).filter((k) => totalMl(stock[k]) < PRODUCTS[k].par);
+  const value = Object.keys(PRODUCTS).reduce((s, k) => s + (totalMl(stock[k]) / BOTTLE_ML) * PRODUCTS[k].cost, 0);
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Cámara de la barra</CardTitle>
+              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Apunta al estante de licores: cuenta las botellas y estima cuánto queda en cada una.</p>
+            </div>
+            <span className="text-[12px] text-[#565A52]"><b className="th-display text-[24px] text-[#13241A]">{bottles}</b> botellas con contenido</span>
+          </div>
+          <div className="mt-4">
+            <CameraVideo src={ASSET("barra.mp4")} poster={ASSET("barra.jpg")} drift={[-25.5, 3.4]} label="CAM 05 · BARRA · ESTANTE DE LICORES" scanning={Boolean(pouring)}>
+              {Object.entries(PRODUCTS).flatMap(([k, p]) => p.xs.map((cx, i) => {
+                const level = stock[k][i], empty = level < 0.5, lowB = level < 40;
+                const color = empty ? "#E0553D" : lowB ? "#E8C36A" : "#8FE0A0";
+                const top = p.row === 0 ? 38 : 400, h = p.row === 0 ? 254 : 200;
+                return (
+                  <div key={`${k}${i}`} className="absolute" style={{ left: `${((cx - 38) / 960) * 100}%`, top: `${(top / 600) * 100}%`, width: `${(76 / 960) * 100}%`, height: `${(h / 600) * 100}%`, border: `1.5px solid ${color}`, borderRadius: 3 }}>
+                    <span className="absolute -top-[14px] left-0 whitespace-nowrap px-1 text-[8.5px] font-semibold leading-[13px]" style={{ background: color, color: "#0D1711" }}>{i === 0 && `${p.name.split(" ")[0]} `}{empty ? "0%" : `${Math.round(level)}%`}</span>
+                    <span className="absolute inset-x-0 bottom-0 transition-[height] duration-700" style={{ height: `${level}%`, background: `${color}33` }} />
+                  </div>
+                );
+              }))}
+            </CameraVideo>
+          </div>
+          <p className="mt-3 text-[12px] text-[#5C6059]">Video real de referencia. El conteo y los niveles son simulados para la demo.</p>
+        </Card>
+
+        <Card>
+          <CardTitle>Batches de cocteles</CardTitle>
+          <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Cuando la barra prepara un batch, la cámara ve el vertido y descuenta el licor del inventario.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {BATCHES.map((b) => {
+              const enough = Object.entries(b.uses).every(([k, a]) => totalMl(stock[k]) >= a);
+              const cost = costOf(b.uses);
+              return (
+                <div key={b.id} className="flex flex-col rounded-md border border-[#E4E4E0] p-3.5">
+                  <div className="flex items-baseline justify-between"><span className="th-display text-[19px] text-[#13241A]">{b.name} × {b.n}</span><span className="text-[11.5px] text-[#6A6F6A]">{usd(cost / b.n)} de licor c/u</span></div>
+                  <div className="mt-1 flex-1 text-[12px] text-[#5C6059]">{Object.entries(b.uses).map(([k, a]) => `${ml(a)} ${PRODUCTS[k].name.toLowerCase()}`).join(" · ")}</div>
+                  <button onClick={() => make(b)} disabled={!enough || Boolean(pouring)}
+                    className="mt-3 flex items-center justify-center gap-2 rounded-[3px] bg-[#13241A] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:cursor-not-allowed disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
+                    <Martini size={14} /> {pouring === b.id ? "Detectando el vertido…" : enough ? "Preparar batch" : "No alcanza el licor"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4">
+        <Card>
+          <div className="flex items-baseline justify-between gap-3">
+            <CardTitle>Inventario de licores</CardTitle>
+            <span className="text-[12px] text-[#6A6F6A]">Valor en estante {usd0(value)}</span>
+          </div>
+          <table className="mt-3 w-full text-[12.5px]">
+            <thead><tr className="text-left text-[11px] uppercase tracking-[0.08em] text-[#8A8D85]"><th className="pb-2 font-medium">Licor</th><th className="pb-2 text-right font-medium">Botellas</th><th className="pb-2 text-right font-medium">Queda</th></tr></thead>
+            <tbody>
+              {Object.entries(PRODUCTS).map(([k, p]) => {
+                const total = totalMl(stock[k]), isLow = total < p.par;
+                return (
+                  <tr key={k} className="border-t border-[#EEEEEA]">
+                    <td className="py-2">
+                      <span className="flex items-center gap-1.5">{p.name}{isLow && <TriangleAlert size={12} className="text-[#9C5F43]" />}</span>
+                      <span className="relative mt-1 block h-1.5 rounded bg-[#EEEEEA]">
+                        <span className="block h-1.5 rounded transition-[width] duration-700" style={{ width: `${(total / (p.xs.length * BOTTLE_ML)) * 100}%`, background: isLow ? "#C99672" : "#8FA590" }} />
+                        <i className="absolute -top-0.5 h-2.5 w-px bg-[#13241A]" style={{ left: `${(p.par / (p.xs.length * BOTTLE_ML)) * 100}%` }} title="Mínimo" />
+                      </span>
+                    </td>
+                    <td className="w-[70px] py-2 text-right">{(total / BOTTLE_ML).toFixed(1).replace(".", ",")}</td>
+                    <td className={`w-[84px] py-2 text-right font-semibold ${isLow ? "text-[#9C5F43]" : "text-[#13241A]"}`}>{ml(total)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {low.length > 0 && (
+            <div className="mt-3 rounded-md border border-[#E3C4B2] bg-[#FBF3EE] px-3 py-2.5 text-[12.5px] leading-relaxed text-[#7A4A28]">
+              <b className="font-semibold">Bajo el mínimo:</b> {low.map((k) => PRODUCTS[k].name.toLowerCase()).join(", ")}. Pedido sugerido al proveedor: {low.map((k) => `${Math.ceil((PRODUCTS[k].xs.length * BOTTLE_ML - totalMl(stock[k])) / BOTTLE_ML)} de ${PRODUCTS[k].name.toLowerCase()}`).join(", ")}.
+            </div>
+          )}
+        </Card>
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>Movimientos de hoy</CardTitle>
+            <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: ventas y factura <ArrowRight size={14} /></button>
+          </div>
+          <ul className="mt-3 flex max-h-[230px] flex-col overflow-y-auto text-[12.5px]">
+            {log.length === 0 && <li className="text-[#6C7067]">Los movimientos aparecen aquí a medida que la cámara los detecta.</li>}
+            {log.map((l) => (
+              <li key={l.id} className="grid grid-cols-[44px_1fr] gap-2 border-t border-[#EEEEEA] py-2 first:border-0">
+                <span className="text-[#6A6F6A]">{l.at}</span>
+                <span><span className={l.big ? "font-semibold text-[#13241A]" : ""}>{l.text}</span><span className="block text-[11.5px] text-[#6A6F6A]">{l.detail}</span></span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Escena 3 · ventas y factura ───────────── */
+const BILL = [["Tartar de atún", 1, 15], ["Bife de chorizo", 2, 24], ["Salmón al grill", 1, 24], ["Mojito", 2, 11], ["Gin tonic", 2, 11]];
+const BILL_USES = { ron: 100, gin: 100 };
+const SRI_STEPS = ["Genera el comprobante (XML)", "Firma electrónica", "Envío al SRI", "Autorización"];
+const RUC = "1790012345001", SERIE = "001002", SECUENCIAL = "000004817";
+// Clave de acceso de 49 dígitos con dígito verificador módulo 11, con la estructura que pide el SRI.
+function claveAcceso(date = new Date()) {
+  const d = `${String(date.getDate()).padStart(2, "0")}${String(date.getMonth() + 1).padStart(2, "0")}${date.getFullYear()}`;
+  const base = `${d}01${RUC}1${SERIE}${SECUENCIAL}123456781`; // 01 factura · ambiente 1 (pruebas) · emisión 1 (normal)
+  let sum = 0, w = 2;
+  for (let i = base.length - 1; i >= 0; i--) { sum += Number(base[i]) * w; w = w === 7 ? 2 : w + 1; }
+  const dv = 11 - (sum % 11);
+  return base + (dv === 11 ? 0 : dv === 10 ? 1 : dv);
+}
+
+function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
+  const [step, setStep] = useState(invoice ? SRI_STEPS.length : -1);
+  const [buyer, setBuyer] = useState({ name: "", id: "" });
+  const [sales, setSales] = useState(4812.5);
+  useEffect(() => { const t = setInterval(() => setSales((s) => s + 14 + Math.round(Math.random() * 30)), 4000); return () => clearInterval(t); }, []);
+  const subtotal = BILL.reduce((s, [, q, p]) => s + q * p, 0), service = subtotal * 0.1, iva = subtotal * 0.15, total = subtotal + service + iva;
+  const table = reservation ? `Mesa ${reservation.table} · ${reservation.name}` : "Mesa B1 · Carlos";
+  const emit = () => {
+    if (step >= 0) return;
+    setStep(0);
+    SRI_STEPS.forEach((_, i) => setTimeout(() => setStep(i + 1), 800 * (i + 1)));
+    setTimeout(() => {
+      setInvoice({ clave: claveAcceso(), at: hhmm(), buyer: buyer.name.trim() || "Consumidor final", buyerId: buyer.id.trim() || "9999999999999", total });
+      setStock((s) => consume(s, BILL_USES));
+      addLog({ text: `Venta facturada · ${table}`, detail: "−100 ml de ron añejo y −100 ml de gin, por 2 mojitos y 2 gin tonics", big: true });
+    }, 800 * SRI_STEPS.length);
+  };
+  const done = Boolean(invoice);
+  const kpis = [
+    ["Ventas de hoy", usd0(sales + (done ? total : 0)), "68 % del pronóstico del día"],
+    ["Facturas emitidas", done ? 87 : 86, "todas autorizadas por el SRI"],
+    ["Ticket promedio", usd((sales + (done ? total : 0)) / (done ? 87 : 86)), "por factura"],
+    ["Costo de licor", "18,4 %", "de las ventas de barra · meta 20 %"],
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] lg:grid-cols-4">
+        {kpis.map(([k, v, note]) => (
+          <div key={k} className="bg-white px-5 py-4">
+            <div className="text-[12px] text-[#6A6F6A]">{k}</div>
+            <div className="th-display mt-1 text-[32px] leading-none text-[#13241A]">{v}</div>
+            <div className="mt-2 text-[11.5px] text-[#6A6F6A]">{note}</div>
+          </div>
+        ))}
+      </section>
+      <div className="grid gap-5 xl:grid-cols-[1fr_1.15fr]">
+        <Card>
+          <CardTitle>Cuenta · {table}</CardTitle>
+          <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">La mesa que se reservó por chat pide la cuenta. Se cobra y se factura desde el mismo sistema.</p>
+          <table className="mt-4 w-full text-[13px]">
+            <tbody>
+              {BILL.map(([n, q, p]) => (
+                <tr key={n} className="border-t border-[#EEEEEA] first:border-0"><td className="py-2">{n}</td><td className="w-[50px] py-2 text-center text-[#6A6F6A]">× {q}</td><td className="w-[84px] py-2 text-right">{usd(q * p)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 border-t border-[#E4E4E0] pt-3 text-[12.5px] text-[#565A52]">
+            <dt>Subtotal</dt><dd className="text-right">{usd(subtotal)}</dd>
+            <dt>Servicio 10 %</dt><dd className="text-right">{usd(service)}</dd>
+            <dt>IVA 15 %</dt><dd className="text-right">{usd(iva)}</dd>
+            <dt className="pt-1.5 text-[14px] font-semibold text-[#13241A]">Total</dt><dd className="pt-1.5 text-right text-[16px] font-semibold text-[#13241A]">{usd(total)}</dd>
+          </dl>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <input value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} disabled={step >= 0} placeholder="Nombre (vacío: consumidor final)" aria-label="Nombre para la factura" className="rounded-[3px] border border-[#D9D9D4] px-3 py-2 text-[13px] outline-none focus:border-[#13241A] disabled:bg-[#F3F3F1]" />
+            <input value={buyer.id} onChange={(e) => setBuyer({ ...buyer, id: e.target.value.replace(/\D/g, "").slice(0, 13) })} disabled={step >= 0} placeholder="Cédula o RUC" inputMode="numeric" aria-label="Cédula o RUC" className="rounded-[3px] border border-[#D9D9D4] px-3 py-2 text-[13px] outline-none focus:border-[#13241A] disabled:bg-[#F3F3F1]" />
+          </div>
+          <button onClick={emit} disabled={step >= 0} className="mt-3 flex w-full items-center justify-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-3 text-[14px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
+            <FileText size={15} /> {done ? "Factura emitida" : step >= 0 ? "Emitiendo…" : "Cobrar y emitir factura"}
+          </button>
+        </Card>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle>Factura electrónica</CardTitle>
+                <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">El sistema arma el comprobante, lo firma y lo envía al SRI, sin pasar por Contífico.</p>
+              </div>
+              <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación · ambiente de pruebas</span>
+            </div>
+            <ol className="mt-4 grid gap-2 sm:grid-cols-4">
+              {SRI_STEPS.map((s, i) => {
+                const ok = step > i, doing = step === i;
+                return (
+                  <li key={s} className={`rounded-md border px-3 py-2.5 text-[12px] leading-snug transition-colors ${ok ? "border-[#13241A] bg-[#13241A] text-white" : doing ? "border-[#9C5F43] text-[#9C5F43]" : "border-[#E4E4E0] text-[#8A8D85]"}`}>
+                    <span className="mb-1 flex h-4 w-4 items-center justify-center rounded-full border border-current text-[9px]">{ok ? <Check size={10} /> : i + 1}</span>{s}{doing ? "…" : ""}
+                  </li>
+                );
+              })}
+            </ol>
+            {done ? (
+              <div className="mt-4 rounded-md border border-[#D3D9D3] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="th-display text-[20px] text-[#13241A]">Factura {SERIE.slice(0, 3)}-{SERIE.slice(3)}-{SECUENCIAL}</span>
+                  <span className="flex items-center gap-1.5 rounded-[3px] bg-[#E3F1E5] px-2 py-1 text-[11.5px] font-semibold text-[#2F6B42]"><ShieldCheck size={13} /> AUTORIZADO · {invoice.at}</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[12.5px]">
+                  <dt className="text-[#6A6F6A]">Emisor</dt><dd>TreeHouse Cumbayá · RUC {RUC} (de demostración)</dd>
+                  <dt className="text-[#6A6F6A]">Cliente</dt><dd>{invoice.buyer} · {invoice.buyerId}</dd>
+                  <dt className="text-[#6A6F6A]">Total</dt><dd className="font-semibold text-[#13241A]">{usd(invoice.total)}</dd>
+                  <dt className="text-[#6A6F6A]">Clave de acceso</dt><dd className="break-all font-mono text-[11.5px]">{invoice.clave}</dd>
+                </dl>
+                <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] leading-relaxed text-[#5C6059]">El RIDE se envía al cliente por WhatsApp y correo. La venta ya descontó del inventario el licor de los cocteles (ver Barra e inventario).</p>
+              </div>
+            ) : (
+              <p className="mt-4 rounded-md border border-dashed border-[#DDD6CA] px-4 py-5 text-[12.5px] text-[#6C7067]">La factura autorizada aparece aquí al cobrar la cuenta.</p>
+            )}
+          </Card>
+          <Card>
+            <CardTitle>Un solo sistema</CardTitle>
+            <div className="mt-3 grid gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-2">
+              <div className="bg-white p-3.5">
+                <Label>Hoy</Label>
+                <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#5C6059]">
+                  <li>Reservas contestadas a mano, por llamada y por mensaje</li><li>Plano de mesas que no refleja los cambios del día</li><li>Inventario de licores contado al cierre</li><li>Facturación aparte, en Contífico</li>
+                </ul>
+              </div>
+              <div className="bg-white p-3.5">
+                <Label>Con TreeHouse OS</Label>
+                <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#13241A]">
+                  {["El asistente responde y reserva solo", "La cámara lee la distribución real", "El licor se descuenta al servir y al facturar", "Factura electrónica propia, directa al SRI"].map((x) => <li key={x} className="flex gap-2"><Check size={13} className="mt-0.5 shrink-0 text-[#2F6B42]" />{x}</li>)}
+                </ul>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Contenedor ───────────── */
+const Card = ({ children }) => <section className="rounded-lg border border-[#E4E4E0] bg-white p-5">{children}</section>;
+const CardTitle = ({ children }) => <h2 className="th-display text-[22px] text-[#13241A]">{children}</h2>;
+const Label = ({ children }) => <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">{children}</div>;
+
+const SCENES = [
+  { id: "reserva", n: 1, label: "Reserva por WhatsApp", hint: "El cliente escribe y el asistente reserva" },
+  { id: "barra", n: 2, label: "Barra e inventario", hint: "La cámara cuenta el licor en tiempo real" },
+  { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "Se cobra y se factura en el mismo sistema" },
+];
+
+export default function DemoView({ onReservation }) {
+  const [scene, setScene] = useState("reserva");
+  const [reservation, setReservation] = useState(null);
+  const [stock, setStock] = useState(INITIAL_STOCK);
+  const [log, setLog] = useState([]);
+  const [invoice, setInvoice] = useState(null);
+  const logId = useRef(0);
+  const addLog = (entry) => setLog((l) => [{ ...entry, id: ++logId.current, at: hhmm() }, ...l].slice(0, 30));
+  const book = (r) => { setReservation(r); if (r) onReservation(r); };
+
+  return (
+    <div className="th-scroll h-full overflow-y-auto">
+      <style>{`
+        @keyframes demo-scan { from { top: -15%; } to { top: 100%; } }
+        .demo-scan { animation: demo-scan 1.3s linear infinite; }
+        @keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143,224,160,.7); } 50% { box-shadow: 0 0 0 7px rgba(143,224,160,0); } }
+        .demo-pulse { animation: demo-pulse 1.4s ease-out infinite; }
+      `}</style>
+      <div className="mx-auto flex max-w-[1320px] flex-col gap-5 p-5">
+        <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">
+          {SCENES.map((s) => {
+            const on = s.id === scene;
+            return (
+              <button key={s.id} onClick={() => setScene(s.id)} aria-current={on ? "step" : undefined}
+                className={`flex items-center gap-3 px-4 py-3 text-left transition-colors ${on ? "bg-[#13241A] text-white" : "bg-white text-[#13241A] hover:bg-[#F1F4F1]"}`}>
+                <span className={`th-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[15px] ${on ? "border-white/60" : "border-[#D9D9D4]"}`}>{s.n}</span>
+                <span className="min-w-0"><span className="block text-[14px] font-medium">{s.label}</span><span className={`block truncate text-[11.5px] ${on ? "text-[#A9B4AD]" : "text-[#6C7067]"}`}>{s.hint}</span></span>
+              </button>
+            );
+          })}
+        </nav>
+        {/* La escena 1 queda montada para no perder el chat al cambiar de escena */}
+        <div className={scene === "reserva" ? "" : "hidden"}><ReservaScene reservation={reservation} onBook={book} next={() => setScene("barra")} /></div>
+        {scene === "barra" && <BarScene stock={stock} setStock={setStock} log={log} addLog={addLog} next={() => setScene("ventas")} />}
+        {scene === "ventas" && <SalesScene reservation={reservation} setStock={setStock} addLog={addLog} invoice={invoice} setInvoice={setInvoice} />}
+      </div>
+    </div>
+  );
+}

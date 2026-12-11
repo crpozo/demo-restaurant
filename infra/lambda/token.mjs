@@ -14,6 +14,20 @@ async function getKey() {
   return cachedKey;
 }
 
+// Key opcional de OpenAI para el chat (mejor español que los modelos pequeños del gateway).
+let openaiKey, openaiAt = 0;
+async function getOpenaiKey() {
+  if (openaiKey || Date.now() - openaiAt < 60000 || !process.env.OPENAI_KEY_PARAM) return openaiKey || null;
+  openaiAt = Date.now();
+  try {
+    const out = await ssm.send(new GetParameterCommand({ Name: process.env.OPENAI_KEY_PARAM, WithDecryption: true }));
+    openaiKey = out.Parameter?.Value?.trim() || null;
+  } catch (err) {
+    if (err.name !== "ParameterNotFound") console.error("No se pudo leer la key de OpenAI en SSM:", err.name);
+  }
+  return openaiKey || null;
+}
+
 const json = (statusCode, body) => ({
   statusCode,
   headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
@@ -36,10 +50,11 @@ export const handler = async (event) => {
   // Chat de reservas con un modelo de IA (misma key, por el LLM Gateway de AssemblyAI).
   if (path === "/api/chat") {
     if (event.requestContext?.http?.method !== "POST") return json(405, { error: "Usa POST." });
-    if (!key) return json(503, { error: "Falta la key de AssemblyAI en el servidor." });
+    const openai = await getOpenaiKey();
+    if (!key && !openai) return json(503, { error: "Falta la key del modelo en el servidor." });
     let payload = null;
     try { payload = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString("utf8") : event.body || "{}"); } catch { return json(400, { error: "JSON inválido." }); }
-    const out = await chatReply(key, payload);
+    const out = await chatReply({ assembly: key, openai }, payload);
     return json(out.status, out.body);
   }
 

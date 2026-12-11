@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const KEY_PARAM = "/treehouse/demo/assemblyai-api-key";
+const OPENAI_KEY_PARAM = "/treehouse/demo/openai-api-key"; // opcional: si existe, el chat usa OpenAI
 const ALLOWED_ORIGINS = ["https://crpozo.github.io", "http://localhost:5173"];
 
 const app = new cdk.App();
@@ -25,7 +26,7 @@ const fn = new lambda.Function(stack, "TokenFn", {
   code: lambda.Code.fromAsset(path.join(here, "lambda")),
   memorySize: 256,
   timeout: cdk.Duration.seconds(30),
-  environment: { KEY_PARAM },
+  environment: { KEY_PARAM, OPENAI_KEY_PARAM },
   logGroup: new logs.LogGroup(stack, "TokenFnLogs", {
     retention: logs.RetentionDays.TWO_WEEKS,
     removalPolicy: cdk.RemovalPolicy.DESTROY,
@@ -35,7 +36,7 @@ const fn = new lambda.Function(stack, "TokenFn", {
 fn.addToRolePolicy(
   new iam.PolicyStatement({
     actions: ["ssm:GetParameter"],
-    resources: [stack.formatArn({ service: "ssm", resource: "parameter", resourceName: KEY_PARAM.slice(1) })],
+    resources: [KEY_PARAM, OPENAI_KEY_PARAM].map((p) => stack.formatArn({ service: "ssm", resource: "parameter", resourceName: p.slice(1) })),
   }),
 );
 

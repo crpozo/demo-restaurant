@@ -12,6 +12,8 @@ const MODELS = [
   { id: "gpt-5.5" }, { id: "gpt-5.1" }, { id: "gpt-4.1" },
   { id: "gpt-oss-120b", plain: true }, { id: "qwen3.5-4b-32k-fast", plain: true },
 ];
+const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
+const OPENAI_MODELS = [...(process.env.OPENAI_CHAT_MODEL ? [process.env.OPENAI_CHAT_MODEL] : []), "gpt-5.5", "gpt-5.2", "gpt-5.1", "gpt-4.1", "gpt-4o"];
 let working = null;
 const MAX_TURNS = 30, MAX_CHARS = 600;
 
@@ -86,7 +88,8 @@ function parse(content) {
 }
 
 // Devuelve { status, body } listo para responder por HTTP.
-export async function chatReply(key, payload) {
+// keys = { assembly, openai }: basta con una de las dos.
+export async function chatReply(keys, payload) {
   const raw = Array.isArray(payload?.messages) ? payload.messages : [];
   const messages = raw
     .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
@@ -96,35 +99,44 @@ export async function chatReply(key, payload) {
 
   const taken = (Array.isArray(payload?.ocupadas) ? payload.ocupadas : []).filter((id) => FREE.some((t) => t.id === id));
 
+  // Candidatos en orden: primero OpenAI directo (si hay key), después el gateway de AssemblyAI.
+  const candidates = working ? [working] : [
+    ...(keys.openai ? OPENAI_MODELS.map((id) => ({ id, via: "openai" })) : []),
+    ...(keys.assembly ? MODELS.map((m) => ({ ...m, via: "assembly" })) : []),
+  ];
   const system = { role: "system", content: systemPrompt(taken) };
-  const call = (m) => fetch(ENDPOINT, {
-    method: "POST",
-    headers: { Authorization: key, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: m.id,
-      max_tokens: 1200,
-      messages: [system, ...messages],
-      ...(m.plain ? {} : { response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } } }),
-    }),
-  });
+  const format = { response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } } };
+  const call = (m) => (m.via === "openai"
+    ? fetch(OPENAI_ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${keys.openai}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: m.id, max_completion_tokens: 3000, messages: [system, ...messages], ...format }),
+    })
+    : fetch(ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: keys.assembly, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: m.id, max_tokens: 1200, messages: [system, ...messages], ...(m.plain ? {} : format) }),
+    }));
 
   let r = null;
-  const tried = [];
-  for (const m of working ? [working] : MODELS) {
+  const tried = [], dead = new Set();
+  for (const m of candidates) {
+    if (dead.has(m.via)) continue;
     try {
       r = await call(m);
     } catch (err) {
-      return { status: 502, body: { error: `No se pudo contactar al modelo: ${err.message}` } };
+      tried.push(`${m.id}: ${err.message}`); r = null; dead.add(m.via);
+      continue;
     }
     if (r.ok) { working = m; break; }
     const detail = (await r.text()).slice(0, 200);
-    console.error("LLM Gateway", m.id, r.status, detail);
-    tried.push(`${m.id}: ${r.status} ${detail}`);
+    console.error("Modelo", m.via, m.id, r.status, detail);
+    tried.push(`${m.via}/${m.id}: ${r.status} ${detail}`);
     working = null;
-    if (r.status === 401 || r.status === 403 || r.status === 429) break; // la key o el límite: no sirve probar otro modelo
+    if (r.status === 401 || r.status === 403 || r.status === 429) dead.add(m.via); // la key o el límite: no sirve probar otro modelo de ese proveedor
     r = null;
   }
-  if (!r?.ok) return { status: 502, body: { error: "Ningún modelo aceptó la solicitud.", detail: tried.slice(0, 14) } };
+  if (!r?.ok) return { status: 502, body: { error: "Ningún modelo aceptó la solicitud.", detail: tried.slice(0, 20) } };
   const data = await r.json();
   const out = parse(data?.choices?.[0]?.message?.content);
   if (!out?.reply) return { status: 502, body: { error: "El modelo no devolvió una respuesta." } };
@@ -133,6 +145,7 @@ export async function chatReply(key, payload) {
     body: {
       reply: String(out.reply),
       model: working?.id,
+      via: working?.via,
       personas: Number.isInteger(out.personas) && out.personas > 0 ? out.personas : null,
       hora: /^\d{1,2}:\d{2}$/.test(out.hora || "") ? out.hora.padStart(5, "0") : null,
       dia: out.dia ? String(out.dia).slice(0, 30) : null,

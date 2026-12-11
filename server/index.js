@@ -25,8 +25,9 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, voiceConfigured: hasK
 
 // Chat de reservas con un modelo de IA (misma key, por el LLM Gateway de AssemblyAI).
 app.post("/api/chat", express.json({ limit: "60kb" }), async (req, res) => {
-  if (!hasKey()) return res.status(503).json({ error: "Falta ASSEMBLYAI_API_KEY en el archivo .env del servidor." });
-  const out = await chatReply(process.env.ASSEMBLYAI_API_KEY.trim(), req.body);
+  const openai = process.env.OPENAI_API_KEY?.trim() || null;
+  if (!hasKey() && !openai) return res.status(503).json({ error: "Falta ASSEMBLYAI_API_KEY u OPENAI_API_KEY en el archivo .env del servidor." });
+  const out = await chatReply({ assembly: process.env.ASSEMBLYAI_API_KEY?.trim() || null, openai }, req.body);
   res.status(out.status).json(out.body);
 });
 

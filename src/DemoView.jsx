@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import AgentDesk from "./AgentDesk.jsx";
 import { ArrowRight, Camera, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
@@ -43,6 +44,97 @@ function CameraVideo({ src, poster, drift, label, children, scanning }) {
     </div>
   );
 }
+
+/* ───────────── Guiones de los agentes (simulados) ───────────── */
+const checkRun = (c) => ({
+  key: `check-${Date.now()}`, agents: ["chat", "reservas", "vision"],
+  apps: [
+    { id: "res", tab: "Sistema de reservas", url: "sistema/reservas/agenda", title: "Agenda de reservas", fields: [["fecha", "Fecha"], ["hora", "Hora"]], button: "Buscar",
+      rows: ["Ventana: 2 de 3 mesas reservadas", "Salón: 5 de 5 mesas reservadas", "Terraza: 6 de 6 mesas reservadas", "Balcón: 1 de 2 mesas reservadas"] },
+    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-01", title: "CAM 01 · Salón · lectura de mesas", rowsNow: true,
+      rows: ["16 mesas detectadas en este momento", "2 mesas largas armadas hoy: S3 y T4", `Libres a las ${c.time}: V2 (ventana) y B1 (balcón)`] },
+  ],
+  steps: [
+    { a: "chat", say: `Entiende el pedido: ${c.pax} personas, ${c.day} a las ${c.time}.` },
+    { a: "reservas", say: "Toma control de la computadora y abre el sistema de reservas.", open: "res" },
+    { a: "reservas", say: "Escribe la fecha.", type: ["fecha", c.day] },
+    { a: "reservas", say: "Escribe la hora.", type: ["hora", c.time] },
+    { a: "reservas", say: "Busca las reservas de esa hora.", click: true },
+    { a: "reservas", say: "Lee el resultado: la terraza está llena.", read: 2 },
+    { a: "vision", say: "Abre la cámara cenital y cuenta las mesas armadas hoy.", open: "cam" },
+    { a: "vision", say: "Detecta dos mesas largas que no están en el plano.", read: 1 },
+    { a: "vision", say: "Cruza cámara y reservas: quedan V2 y B1.", read: 2 },
+    { a: "chat", say: "Responde al cliente con la mesa disponible." },
+  ],
+});
+const bookRun = (r) => ({
+  key: `book-${r.id}`, agents: ["chat", "reservas", "vision"],
+  apps: [{ id: "new", tab: "Nueva reserva", url: "sistema/reservas/nueva", title: "Nueva reserva", fields: [["nombre", "Nombre"], ["pax", "Personas"], ["cuando", "Fecha y hora"], ["mesa", "Mesa"]], button: "Guardar reserva",
+    rows: [`Reserva ${r.id} guardada`, `Mesa ${r.table} bloqueada a las ${r.time}`] }],
+  steps: [
+    { a: "chat", say: `El cliente aceptó la mesa ${r.table}. Pasa los datos al agente de reservas.` },
+    { a: "reservas", say: "Abre el formulario de nueva reserva.", open: "new" },
+    { a: "reservas", say: "Escribe el nombre.", type: ["nombre", r.name] },
+    { a: "reservas", say: "Escribe el número de personas.", type: ["pax", r.pax] },
+    { a: "reservas", say: "Escribe la fecha y la hora.", type: ["cuando", `${r.date} · ${r.time}`] },
+    { a: "reservas", say: "Asigna la mesa.", type: ["mesa", `${r.table} · ${r.space}`] },
+    { a: "reservas", say: "Guarda la reserva.", click: true },
+    { a: "reservas", say: `Confirma que quedó guardada como ${r.id}.`, read: 0 },
+    { a: "chat", say: "Envía la confirmación al cliente y programa el recordatorio de una hora antes." },
+  ],
+});
+const batchRun = (b, cost, low) => ({
+  key: `batch-${b.id}-${Date.now()}`, agents: ["vision", "inventario"],
+  apps: [
+    { id: "inv", tab: "ERP · Inventario", url: "erp/inventario/salidas", title: "Registrar salida de bodega", fields: [["motivo", "Motivo"], ...Object.keys(b.uses).map((k) => [k, `${PRODUCTS[k].name} (ml)`])], button: "Registrar salida",
+      rows: ["Salida registrada en el inventario", `Costo de licor ${usd(cost)} · ${usd(cost / b.n)} por coctel`] },
+    ...(low.length ? [{ id: "buy", tab: "ERP · Compras", url: "erp/compras/pedidos", title: "Pedido a proveedor", fields: [["prod", "Producto"], ["cant", "Cantidad"]], button: "Crear pedido", rows: ["Pedido en borrador, pendiente de aprobación del gerente"] }] : []),
+  ],
+  steps: [
+    { a: "vision", say: `Ve en la cámara de la barra que preparan un batch de ${b.name}.` },
+    { a: "vision", say: "Mide el nivel de cada botella antes y después del vertido." },
+    { a: "inventario", say: "Toma control de la computadora y abre el ERP de inventario.", open: "inv" },
+    { a: "inventario", say: "Escribe el motivo de la salida.", type: ["motivo", `Batch de ${b.name} × ${b.n}`] },
+    ...Object.entries(b.uses).map(([k, amount]) => ({ a: "inventario", say: `Escribe los ${ml(amount)} de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] })),
+    { a: "inventario", say: "Registra la salida.", click: true },
+    { a: "inventario", say: "Lee el costo por coctel.", read: 1 },
+    ...(low.length ? [
+      { a: "inventario", say: `Ve que ${PRODUCTS[low[0]].name.toLowerCase()} quedó bajo el mínimo y abre compras.`, open: "buy" },
+      { a: "inventario", say: "Escribe el producto.", type: ["prod", PRODUCTS[low[0]].name] },
+      { a: "inventario", say: "Escribe la cantidad.", type: ["cant", "3 botellas"] },
+      { a: "inventario", say: "Crea el pedido.", click: true },
+      { a: "inventario", say: "Deja el pedido listo para que el gerente lo apruebe.", read: 0 },
+    ] : []),
+  ],
+});
+const invoiceRun = ({ table, buyer, buyerId, subtotal, service, iva, total }) => ({
+  key: `inv-${Date.now()}`, agents: ["factura", "inventario", "chat"],
+  apps: [
+    { id: "pos", tab: "Punto de venta", url: "erp/pos/cuenta", title: `Cuenta · ${table}`, rowsNow: true,
+      rows: [`${BILL.length} productos · subtotal ${usd(subtotal)}`, `Servicio 10 %: ${usd(service)} · IVA 15 %: ${usd(iva)}`, `Total a cobrar: ${usd(total)}`] },
+    { id: "erp", tab: "ERP · Facturación", url: "erp/facturacion/nueva", title: "Nueva factura", fields: [["cli", "Cliente"], ["ruc", "Cédula o RUC"], ["sub", "Subtotal"], ["tot", "Total con servicio e IVA"]], button: "Generar y firmar",
+      rows: ["Comprobante XML generado", "Firmado con la firma electrónica del local"] },
+    { id: "sri", tab: "SRI · Comprobantes", url: "sri/comprobantes/recepcion (pruebas)", title: "Envío de comprobante electrónico", fields: [["doc", "Comprobante"]], button: "Enviar al SRI",
+      rows: ["Recibido por el SRI", "Estado: AUTORIZADO"] },
+  ],
+  steps: [
+    { a: "factura", say: "Toma control de la computadora y abre la cuenta de la mesa.", open: "pos" },
+    { a: "factura", say: `Lee el total a cobrar: ${usd(total)}.`, read: 2 },
+    { a: "factura", say: "Entra al ERP de facturación.", open: "erp" },
+    { a: "factura", say: "Escribe el cliente.", type: ["cli", buyer] },
+    { a: "factura", say: "Escribe la identificación.", type: ["ruc", buyerId] },
+    { a: "factura", say: "Escribe el subtotal.", type: ["sub", usd(subtotal)] },
+    { a: "factura", say: "Escribe el total.", type: ["tot", usd(total)] },
+    { a: "factura", say: "Genera el comprobante.", click: true, mark: 1 },
+    { a: "factura", say: "Verifica que quedó firmado.", read: 1, mark: 2 },
+    { a: "factura", say: "Abre el portal del SRI.", open: "sri" },
+    { a: "factura", say: "Carga el comprobante.", type: ["doc", `factura-${SERIE}-${SECUENCIAL}.xml`] },
+    { a: "factura", say: "Envía el comprobante.", click: true, mark: 3 },
+    { a: "factura", say: "Recibe la autorización.", read: 1, mark: 4 },
+    { a: "inventario", say: "Descuenta del inventario el licor de los cocteles vendidos." },
+    { a: "chat", say: "Envía la factura al cliente por WhatsApp y correo." },
+  ],
+});
 
 /* ───────────── Escena 1 · datos ───────────── */
 // Mesas marcadas sobre la toma (coordenadas en una imagen de 1280 × 720).
@@ -98,6 +190,7 @@ function ReservaScene({ reservation, onBook, next }) {
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
+  const [agentRun, setAgentRun] = useState(null);
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
   const endRef = useRef(null);
@@ -129,9 +222,10 @@ function ReservaScene({ reservation, onBook, next }) {
     const c = ctx.current;
     c.phase = "checking"; sync({ checkStep: 0 });
     setTyping(true);
-    later(() => setView((v) => ({ ...v, checkStep: 1 })), 900);
-    later(() => setView((v) => ({ ...v, checkStep: 2 })), 1800);
-    later(() => { setView((v) => ({ ...v, checkStep: 3 })); propose(c.zone); }, 2600);
+    setAgentRun(checkRun(c));
+    later(() => setView((v) => ({ ...v, checkStep: 1 })), 3200);
+    later(() => setView((v) => ({ ...v, checkStep: 2 })), 5200);
+    later(() => { setView((v) => ({ ...v, checkStep: 3 })); propose(c.zone); }, 6400);
   };
   const askMissing = (greet) => {
     const c = ctx.current;
@@ -169,7 +263,7 @@ function ReservaScene({ reservation, onBook, next }) {
       const zone = c.offer === "ventana" ? "Ventana" : "Balcón";
       const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time, name, pax: c.pax, space: zone, table: OFFER[c.offer], live: true, channel: "Chat de WhatsApp" };
       c.phase = "done";
-      onBook(r);
+      onBook(r); setAgentRun(bookRun(r));
       bot(`Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table} ${tableText(c.offer).split(",")[0]}, ${c.day} a las ${c.time}, para ${c.pax}. Te escribo una hora antes para recordarte. ¡Te esperamos en TreeHouse!`, 1200);
       return sync();
     }
@@ -179,7 +273,7 @@ function ReservaScene({ reservation, onBook, next }) {
   const reset = () => {
     timers.current.forEach(clearTimeout); timers.current = [];
     ctx.current = { phase: "start", declined: [] };
-    setMsgs([]); setTyping(false); setDraft(""); onBook(null);
+    setMsgs([]); setTyping(false); setDraft(""); onBook(null); setAgentRun(null);
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
 
@@ -304,6 +398,8 @@ function ReservaScene({ reservation, onBook, next }) {
           </div>
         </Card>
 
+        <AgentDesk run={agentRun} idle="Cuando el cliente pida una mesa, aquí se ve a los agentes revisar el sistema de reservas y la cámara." />
+
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>Reservas en el sistema</CardTitle>
@@ -364,6 +460,7 @@ const costOf = (uses) => Object.entries(uses).reduce((s, [k, amount]) => s + (am
 
 function BarScene({ stock, setStock, log, addLog, next }) {
   const [pouring, setPouring] = useState(null);
+  const [agentRun, setAgentRun] = useState(null);
   useEffect(() => {
     let i = 0;
     const t = setInterval(() => {
@@ -376,6 +473,8 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   const make = (b) => {
     if (pouring) return;
     setPouring(b.id);
+    const after = consume(stock, b.uses);
+    setAgentRun(batchRun(b, costOf(b.uses), Object.keys(b.uses).filter((k) => totalMl(after[k]) < PRODUCTS[k].par)));
     setTimeout(() => {
       setStock((s) => consume(s, b.uses));
       const cost = costOf(b.uses);
@@ -388,6 +487,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   const value = Object.keys(PRODUCTS).reduce((s, k) => s + (totalMl(stock[k]) / BOTTLE_ML) * PRODUCTS[k].cost, 0);
 
   return (
+    <div className="flex flex-col gap-5">
     <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card>
@@ -488,6 +588,8 @@ function BarScene({ stock, setStock, log, addLog, next }) {
         </Card>
       </div>
     </div>
+    <AgentDesk focus run={agentRun} idle="Prepara un batch y aquí se ve al agente registrar la salida de licor en el ERP." />
+    </div>
   );
 }
 
@@ -513,15 +615,20 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
   useEffect(() => { const t = setInterval(() => setSales((s) => s + 14 + Math.round(Math.random() * 30)), 4000); return () => clearInterval(t); }, []);
   const subtotal = BILL.reduce((s, [, q, p]) => s + q * p, 0), service = subtotal * 0.1, iva = subtotal * 0.15, total = subtotal + service + iva;
   const table = reservation ? `Mesa ${reservation.table} · ${reservation.name}` : "Mesa B1 · Carlos";
+  const [agentRun, setAgentRun] = useState(null);
   const emit = () => {
     if (step >= 0) return;
     setStep(0);
-    SRI_STEPS.forEach((_, i) => setTimeout(() => setStep(i + 1), 800 * (i + 1)));
-    setTimeout(() => {
+    setAgentRun(invoiceRun({ table, buyer: buyer.name.trim() || "Consumidor final", buyerId: buyer.id.trim() || "9999999999999", subtotal, service, iva, total }));
+  };
+  // El agente marca cada paso al terminarlo en pantalla; con el último se da por emitida la factura.
+  const onMark = (n) => {
+    setStep(n);
+    if (n === SRI_STEPS.length) {
       setInvoice({ clave: claveAcceso(), at: hhmm(), buyer: buyer.name.trim() || "Consumidor final", buyerId: buyer.id.trim() || "9999999999999", total });
       setStock((s) => consume(s, BILL_USES));
       addLog({ text: `Venta facturada · ${table}`, detail: "−100 ml de ron añejo y −100 ml de gin, por 2 mojitos y 2 gin tonics", big: true });
-    }, 800 * SRI_STEPS.length);
+    }
   };
   const done = Boolean(invoice);
   const kpis = [
@@ -573,7 +680,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <CardTitle>Factura electrónica</CardTitle>
-                <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">El sistema arma el comprobante, lo firma y lo envía al SRI, sin pasar por Contífico.</p>
+                <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">El agente de facturación arma el comprobante en el ERP, lo firma y lo envía al SRI.</p>
               </div>
               <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación · ambiente de pruebas</span>
             </div>
@@ -624,6 +731,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
           </Card>
         </div>
       </div>
+      <AgentDesk focus run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar al ERP, llenar la factura y enviarla al SRI." />
     </div>
   );
 }

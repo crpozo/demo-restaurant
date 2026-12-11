@@ -591,15 +591,17 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   };
   useEffect(() => {
     let i = 0;
-    const t = setInterval(() => {
+    const tick = () => {
       if (busy.current) return; // el agente sigue con el registro anterior
       const [k, amount, drink] = POURS[i++ % POURS.length];
       start(pourRun(k, amount, drink), () => {
         setStock((s) => (totalMl(s[k]) > 300 ? consume(s, { [k]: amount }) : s));
         addLog({ text: `${drink} servido`, detail: `−${amount} ml de ${PRODUCTS[k].name.toLowerCase()}` });
       });
-    }, 7000);
-    return () => clearInterval(t);
+    };
+    // La primera detección llega enseguida, para que la escena no arranque vacía.
+    const first = setTimeout(tick, 900), t = setInterval(tick, 6000);
+    return () => { clearTimeout(first); clearInterval(t); };
   }, []);
   const make = (b) => {
     if (pouring) return;
@@ -633,7 +635,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
 
   return (
     <div className="flex flex-col gap-5">
-    <AgentDesk run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
+    <AgentDesk agents={["vision", "inventario"]} run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
     <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card>
@@ -756,7 +758,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
   };
   // La escena arranca sola: el agente cobra y factura sin esperar un clic.
   const emitRef = useRef(emit); emitRef.current = emit;
-  useEffect(() => { const t = setTimeout(() => emitRef.current(), 1500); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => emitRef.current(), 600); return () => clearTimeout(t); }, []);
   // El agente marca cada paso al terminarlo en pantalla; con el último se da por emitida la factura.
   const onMark = (n) => {
     if (invoice || typeof n !== "number") return; // repetición: la factura ya está emitida

@@ -19,7 +19,7 @@ export const AGENTS = {
 const EMPTY = { app: null, vals: {}, shown: {}, seen: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };
 
 // views = { idDeApp: <nodo> }: contenido en vivo (p. ej. el video de la cámara) que se muestra dentro de esa pestaña.
-export default function AgentDesk({ run, idle, onMark, focus, views }) {
+export default function AgentDesk({ run, idle, onMark, focus, views, agents }) {
   const [st, setSt] = useState(EMPTY);
   const screen = useRef(null), logBox = useRef(null), markRef = useRef(onMark);
   markRef.current = onMark;
@@ -35,7 +35,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views }) {
       if (!root || !el) return;
       const a = root.getBoundingClientRect(), b = el.getBoundingClientRect();
       patch({ cur: { x: b.left - a.left + Math.min(b.width / 2, 70), y: b.top - a.top + b.height / 2 } });
-      await wait(360);
+      await wait(280);
     };
     const press = async () => { patch({ press: true }); await wait(150); patch({ press: false }); };
     if (focus) screen.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -46,21 +46,21 @@ export default function AgentDesk({ run, idle, onMark, focus, views }) {
         patch((p) => ({ agent: s.a, log: [...p.log, { a: s.a, say: s.say }] }));
         if (s.open) {
           await point(`tab:${s.open}`); await press();
-          patch({ app: s.open, hl: null }); await wait(260);
+          patch({ app: s.open, hl: null }); await wait(200);
         } else if (s.type) {
           const [field, value] = s.type, text = String(value);
           await point(`f:${field}`); await press();
           for (let n = 1; n <= text.length && !dead; n++) {
             patch((p) => ({ vals: { ...p.vals, [`${p.app}.${field}`]: text.slice(0, n) } }));
-            await wait(16);
+            await wait(11);
           }
-          await wait(140);
+          await wait(100);
         } else if (s.click) {
           await point("btn"); await press();
-          patch((p) => ({ shown: { ...p.shown, [p.app]: true } })); await wait(380);
+          patch((p) => ({ shown: { ...p.shown, [p.app]: true } })); await wait(300);
         } else if (s.read !== undefined) {
-          await point(`row:${s.read}`); patch((p) => ({ hl: s.read, seen: { ...p.seen, [p.app]: Math.max(s.read, p.seen[p.app] ?? -1) } })); await wait(380);
-        } else await wait(480);
+          await point(`row:${s.read}`); patch((p) => ({ hl: s.read, seen: { ...p.seen, [p.app]: Math.max(s.read, p.seen[p.app] ?? -1) } })); await wait(300);
+        } else await wait(380);
         if (s.mark !== undefined && !dead) markRef.current?.(s.mark);
       }
       patch({ agent: null, done: true });
@@ -72,7 +72,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views }) {
   useEffect(() => { if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight; }, [st.log.length]);
 
   const app = run?.apps.find((a) => a.id === st.app);
-  const roster = run?.agents || Object.keys(AGENTS).slice(0, 3);
+  const roster = run?.agents || agents || Object.keys(AGENTS).slice(0, 3);
   const working = st.agent ? AGENTS[st.agent][0] : null;
 
   return (
@@ -182,7 +182,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views }) {
             )}
           </div>
           {st.cur && !st.done && (
-            <span className="pointer-events-none absolute left-0 top-0 z-10 transition-transform duration-[340ms] ease-out" style={{ transform: `translate(${st.cur.x}px, ${st.cur.y}px)` }}>
+            <span className="pointer-events-none absolute left-0 top-0 z-10 transition-transform duration-[260ms] ease-out" style={{ transform: `translate(${st.cur.x}px, ${st.cur.y}px)` }}>
               <MousePointer2 size={20} strokeWidth={1.6} fill="#9C5F43" className={`text-white drop-shadow transition-transform duration-150 ${st.press ? "scale-75" : ""}`} />
               <span className="absolute left-4 top-4 whitespace-nowrap rounded-[3px] bg-[#9C5F43] px-1.5 py-px text-[9.5px] font-medium text-white">{working ? working.replace("Agente de ", "") : "agente"}</span>
             </span>

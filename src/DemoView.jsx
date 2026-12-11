@@ -47,27 +47,34 @@ function CameraVideo({ src, poster, drift, label, children, scanning }) {
 }
 
 /* ───────────── Guiones de los agentes (simulados) ───────────── */
-const checkRun = (c) => ({
-  key: `check-${Date.now()}`, agents: ["chat", "reservas", "vision"],
-  apps: [
-    { id: "res", tab: "Sistema de reservas", url: "sistema/reservas/agenda", title: "Agenda de reservas", fields: [["fecha", "Fecha"], ["hora", "Hora"]], button: "Buscar",
-      rows: ["Ventana: 2 de 3 mesas reservadas", "Salón: 5 de 5 mesas reservadas", "Terraza: 6 de 6 mesas reservadas", "Balcón: 1 de 2 mesas reservadas"] },
-    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-01", title: "CAM 01 · Salón · lectura de mesas", rowsNow: true,
-      rows: ["16 mesas detectadas en este momento", "2 mesas largas armadas hoy: S3 y T4", `Libres a las ${c.time}: V2 (ventana) y B1 (balcón)`] },
-  ],
-  steps: [
-    { a: "chat", say: `Entiende el pedido: ${c.pax} personas, ${c.day} a las ${c.time}.` },
-    { a: "reservas", say: "Toma control de la computadora y abre el sistema de reservas.", open: "res" },
-    { a: "reservas", say: "Escribe la fecha.", type: ["fecha", c.day] },
-    { a: "reservas", say: "Escribe la hora.", type: ["hora", c.time] },
-    { a: "reservas", say: "Busca las reservas de esa hora.", click: true },
-    { a: "reservas", say: "Lee el resultado: la terraza está llena.", read: 2 },
-    { a: "vision", say: "Abre la cámara cenital y cuenta las mesas armadas hoy.", open: "cam" },
-    { a: "vision", say: "Detecta dos mesas largas que no están en el plano.", read: 1 },
-    { a: "vision", say: "Cruza cámara y reservas: quedan V2 y B1.", read: 2 },
-    { a: "chat", say: "Responde al cliente con la mesa disponible." },
-  ],
-});
+const WANT = { escenario: "al frente de los artistas", terraza: "en la terraza", salon: "en el salón", ventana: "junto a la ventana", balcon: "en el balcón", izquierda: "a la izquierda" };
+const checkRun = (c, pick, taken) => {
+  const count = (zone) => { const all = TABLES.filter((t) => t.zone === zone); return `${zone === "Escenario" ? "Frente al escenario" : zone}: ${all.filter((t) => t.at === "r" || taken.includes(t.id)).length} de ${all.length} mesas reservadas`; };
+  const zones = ["Escenario", "Ventana", "Salón", "Terraza", "Balcón"];
+  const frontFull = taken.includes("E1"), asked = c.zone === "terraza" ? "Terraza" : c.zone === "salon" ? "Salón" : "Escenario";
+  const seesStage = pick && (pick.id === "E1" || pick.id === "V3");
+  return {
+    key: `check-${Date.now()}`, agents: ["chat", "reservas", "vision"],
+    apps: [
+      { id: "res", tab: "Sistema de reservas", url: "sistema/reservas/agenda", title: "Agenda de reservas", fields: [["fecha", "Fecha"], ["hora", "Hora"]], button: "Buscar", rows: zones.map(count) },
+      { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-01", title: "CAM 01 · Salón · lectura de mesas", rowsNow: true,
+        rows: ["16 mesas detectadas en este momento", "2 mesas largas armadas hoy: S3 y T4", pick ? `Mesa ${pick.id}: sin nadie${seesStage ? ", con vista directa al escenario" : ""}` : "Ninguna mesa libre para ese grupo"] },
+    ],
+    steps: [
+      { a: "chat", say: `Entiende el pedido: ${c.pax} personas, ${c.day} a las ${c.time}${WANT[c.zone] ? `, ${WANT[c.zone]}` : ""}.` },
+      { a: "reservas", say: "Toma control de la computadora y abre el sistema de reservas.", open: "res" },
+      { a: "reservas", say: "Escribe la fecha.", type: ["fecha", c.day] },
+      { a: "reservas", say: "Escribe la hora.", type: ["hora", c.time] },
+      { a: "reservas", say: "Busca las reservas de esa hora.", click: true },
+      { a: "reservas", read: zones.indexOf(asked), say: asked === "Terraza" ? "Lee el resultado: la terraza está llena." : asked === "Salón" ? "Lee el resultado: el salón está lleno."
+        : frontFull ? "Lee el resultado: al frente del escenario ya está todo reservado." : "Lee el resultado: al frente del escenario queda una mesa sin reservar." },
+      { a: "vision", say: "Abre la cámara cenital y cuenta las mesas armadas hoy.", open: "cam" },
+      { a: "vision", say: "Detecta dos mesas largas que no están en el plano.", read: 1 },
+      { a: "vision", read: 2, say: !pick ? "No encuentra una mesa libre para ese grupo." : pick.id === "V3" ? "Ve que la mesa de la izquierda no tiene a nadie y que desde ahí todavía se ve a los artistas." : `Confirma en la imagen que la mesa ${pick.id} no tiene a nadie.` },
+      { a: "chat", say: pick ? (frontFull && c.zone === "escenario" ? `Le explica que adelante ya está reservado y le ofrece la mesa ${pick.id}.` : `Le ofrece al cliente la mesa ${pick.id}.`) : "Le avisa al cliente que no queda mesa a esa hora." },
+    ],
+  };
+};
 // Ronda de rutina: lo que hacen los agentes mientras nadie escribe.
 const watchRun = () => ({
   key: "watch", agents: ["chat", "reservas", "vision"],
@@ -173,18 +180,43 @@ const invoiceRun = ({ table, buyer, buyerId, subtotal, service, iva, total }) =>
 // Mesas marcadas sobre la toma (coordenadas en una imagen de 1280 × 720).
 // now: "o" ocupada / "f" libre en este momento · at: "r" reservada / "f" libre a la hora pedida.
 const TABLES = [
-  ["V1", "Ventana", 4, 118, 165, 150, 95, "o", "r"], ["V2", "Ventana", 4, 100, 288, 165, 105, "o", "f"], ["V3", "Ventana", 4, 122, 425, 150, 90, "o", "r"],
+  ["V1", "Ventana", 4, 118, 165, 150, 95, "o", "r"], ["V2", "Ventana", 4, 100, 288, 165, 105, "o", "f"], ["V3", "Ventana", 6, 122, 425, 150, 90, "f", "f"],
   ["S1", "Salón", 4, 375, 88, 130, 60, "o", "r"], ["S2", "Salón", 4, 535, 88, 110, 60, "o", "r"], ["S3", "Salón", 12, 365, 195, 265, 225, "o", "r"],
-  ["S4", "Salón", 6, 415, 515, 90, 80, "o", "r"], ["S5", "Salón", 2, 575, 458, 75, 70, "f", "r"],
+  ["E1", "Escenario", 6, 415, 515, 90, 80, "f", "f"], ["E2", "Escenario", 2, 575, 458, 75, 70, "o", "r"],
   ["T1", "Terraza", 2, 775, 85, 80, 62, "o", "r"], ["T2", "Terraza", 2, 900, 85, 75, 62, "f", "r"], ["T3", "Terraza", 2, 1050, 85, 80, 62, "o", "r"],
   ["T4", "Terraza", 10, 715, 195, 240, 225, "o", "r"], ["T5", "Terraza", 4, 1055, 180, 125, 100, "o", "r"], ["T6", "Terraza", 4, 1060, 315, 125, 100, "o", "r"],
   ["B1", "Balcón", 4, 735, 448, 75, 70, "f", "f"], ["B2", "Balcón", 2, 905, 455, 75, 62, "o", "r"],
 ].map(([id, zone, seats, x, y, w, h, now, at]) => ({ id, zone, seats, x, y, w, h, now, at }));
-const ZONE_ORDER = ["Ventana", "Salón", "Terraza", "Balcón"];
-const OFFER = { ventana: "V2", balcon: "B1" };
+const ZONE_ORDER = ["Escenario", "Ventana", "Salón", "Terraza", "Balcón"];
+const STAGE = { x: 330, y: 618, w: 330, h: 62 }; // dónde tocan los artistas, sobre la toma
+// Mesas libres esta noche (las mismas que conoce el servidor en infra/lambda/chat.mjs).
+const FREE = [
+  { id: "E1", seats: 6, where: "justo al frente del escenario" },
+  { id: "V3", seats: 6, where: "a la izquierda del escenario: todavía no tiene a nadie y desde ahí se ve bien a los artistas" },
+  { id: "V2", seats: 4, where: "al lado de la ventana" },
+  { id: "B1", seats: 4, where: "en el balcón, con vista al jardín" },
+];
+// Elige la mesa que se ofrece según lo que pidió el cliente y lo que ya está reservado.
+function pickTable(pref, pax, time, taken, declined = []) {
+  const avail = FREE.filter((t) => !taken.includes(t.id) && !declined.includes(t.id) && t.seats >= pax);
+  const by = (...ids) => ids.map((id) => avail.find((t) => t.id === id)).find(Boolean);
+  const ok = `Listo. Revisé las reservas y la cámara: a las ${time}`;
+  const order = pax <= 4 ? by("V2", "B1", "E1", "V3") : by("E1", "V3");
+  let t, lead = ok;
+  if (pref === "escenario") {
+    t = by("E1");
+    if (!t) { t = by("V3") || avail[0]; lead = `Revisé las reservas y la cámara: al frente del escenario ya están reservadas las mesas a las ${time}. Pero`; }
+  } else if (pref === "terraza") { t = by("B1") || order; lead = `Lo siento, la terraza ya está colapsada a las ${time}: las 6 mesas están reservadas. Pero`; }
+  else if (pref === "salon") { t = order; lead = `Lo siento, el salón está lleno a las ${time}: hay un cumpleaños de 12 y el resto está reservado. Pero`; }
+  else if (pref === "ventana") { t = by("V2", "V3"); if (!t) { t = order; lead = "En la ventana ya no me queda nada libre. Pero"; } }
+  else if (pref === "balcon") { t = by("B1"); if (!t) { t = order; lead = "En el balcón ya no me queda una mesa para ese grupo. Pero"; } }
+  else if (pref === "izquierda") { t = by("V3") || order; }
+  else { t = order; if (declined.length) lead = "Sin problema. También"; }
+  return t ? { ...t, lead } : null;
+}
 const BOOKED = [
   ["19:30", "Familia Jaramillo", 4, "V1"], ["19:30", "Cena Kushki", 10, "T4"], ["20:00", "Lucía Montalvo", 4, "S1"], ["20:00", "Esteban Cordero", 4, "T5"],
-  ["20:00", "Cumpleaños Vásconez", 12, "S3"], ["20:15", "María Paz Egas", 2, "T1"], ["20:30", "Diego Salazar", 4, "T6"], ["20:30", "Carolina Baquero", 4, "V3"],
+  ["20:00", "Cumpleaños Vásconez", 12, "S3"], ["20:15", "María Paz Egas", 2, "T1"], ["20:30", "Diego Salazar", 4, "T6"], ["20:30", "Carolina Baquero", 2, "E2"],
 ];
 
 /* ───────────── Escena 1 · entender el mensaje ───────────── */
@@ -206,8 +238,9 @@ function understand(text) {
   if (pm && Number(pm[1]) >= 1 && Number(pm[1]) <= 40) out.pax = Number(pm[1]);
   const day = t.match(/\b(hoy|manana|miercoles|jueves|viernes|sabado|domingo)\b/);
   if (day) out.day = { manana: "mañana", miercoles: "el miércoles", sabado: "el sábado" }[day[1]] || (day[1] === "hoy" ? "hoy" : `el ${day[1]}`);
-  const zone = t.match(/\b(terraza|balcon|ventana|salon)\b/);
+  const zone = t.match(/\b(terraza|balcon|ventana|salon|izquierda)\b/);
   if (zone) out.zone = zone[1];
+  else if (/escenario|artista|tarima|banda|musica|show|al frente|adelante/.test(t)) out.zone = "escenario";
   out.no = /\bno\b/.test(t);
   out.yes = /\b(si|ya|dale|perfecto|listo|bueno|de 1|claro|ok|okay|hazme|reservame|reservala|separame|separala|me interesa|esa|ese|me sirve)\b/.test(t);
   return out;
@@ -218,47 +251,91 @@ const cleanName = (text) => text.replace(/^(a nombre de|soy|me llamo|es|de)\s+/i
 const CHECK_STEPS = ["Reservas del sistema a esa hora", "Cámara: distribución de mesas de hoy", "Cruce de reservas y mesas"];
 
 /* ───────────── Escena 1 ───────────── */
-function ReservaScene({ reservation, onBook, next }) {
+function ReservaScene({ reservations, onBook, next }) {
   const [msgs, setMsgs] = useState([]);
   const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   const [agentRun, setAgentRun] = useState(watchRun);
+  const [customer, setCustomer] = useState(0);
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
   const endRef = useRef(null);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [msgs.length, typing]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [msgs.length, typing]);
+  const taken = reservations.map((r) => r.table);
 
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
   const sync = (extra = {}) => setView((v) => ({ ...v, phase: ctx.current.phase, time: ctx.current.time, pax: ctx.current.pax, offer: ctx.current.offer || null, ...extra }));
-  const bot = (text, delay = 900) => { setTyping(true); later(() => { setTyping(false); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); }, delay); };
-
-  const tableText = (key) => (key === "ventana" ? "al lado de la ventana" : "en el balcón, con vista al jardín");
-  const offer = (key, lead) => {
-    const c = ctx.current;
-    c.offer = key; c.phase = "offer";
-    const size = c.pax > 4 ? `uniendo dos mesas para ${c.pax}` : `para ${c.pax}`;
-    bot(`${lead} ${key === "ventana" ? `tengo libre la mesa ${OFFER.ventana} ${tableText(key)}, ${size}. ¿Te interesa?` : `justo tengo la mesa ${OFFER.balcon} ${tableText(key)}, ${size}. ¿Te la separo?`}`, 1100);
-    sync();
+  const say = (text) => { setTyping(false); history.current.push({ role: "assistant", content: text }); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); };
+  const bot = (text, delay = 900) => { setTyping(true); later(() => say(text), delay); };
+  const makeReservation = (name) => {
+    const c = ctx.current, t = TABLES.find((x) => x.id === c.offer);
+    const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de WhatsApp" };
+    c.phase = "done"; onBook(r); setAgentRun(bookRun(r));
+    return r;
   };
-  const full = (zone) => (zone === "terraza"
-    ? `Lo siento, la terraza está colapsada a las ${ctx.current.time}: las 6 mesas están reservadas. Pero`
-    : `Lo siento, el salón está lleno a las ${ctx.current.time}: hay un cumpleaños de 12 y el resto está reservado. Pero`);
-  const propose = (pref) => {
+  // Antes de la primera oferta se ve a los agentes revisar el sistema y la cámara; después sale el mensaje.
+  const checkThen = (pick, text) => {
     const c = ctx.current;
-    if (pref === "terraza" || pref === "salon") return offer(c.declined.includes("balcon") ? "ventana" : pref === "terraza" ? "balcon" : "ventana", full(pref));
-    if (pref === "balcon") return offer("balcon", `Listo. Revisé las reservas y la cámara: a las ${c.time}`);
-    offer("ventana", `Listo. Revisé las reservas y la cámara del salón: a las ${c.time}`);
+    c.checked = true; c.phase = "checking"; sync({ offer: null, checkStep: 0 });
+    setTyping(true);
+    setAgentRun(checkRun(c, pick, taken));
+    later(() => setView((v) => ({ ...v, checkStep: 1 })), 3400);
+    later(() => setView((v) => ({ ...v, checkStep: 2 })), 5600);
+    later(() => { c.offer = pick?.id || null; c.phase = pick ? "offer" : "details"; say(text); sync({ checkStep: 3 }); }, 7000);
+  };
+
+  /* ── Con el servidor desplegado responde un modelo de IA; sin él, el guion de reglas ── */
+  const [ai, setAi] = useState(false);
+  const history = useRef([]);
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => setAi(Boolean(h.chatConfigured))).catch(() => {});
+  }, []);
+  const askAi = async (text) => {
+    const c = ctx.current, turn = (c.turn = (c.turn || 0) + 1);
+    history.current.push({ role: "user", content: text });
+    setTyping(true);
+    let d;
+    try {
+      const r = await fetch(`${API_BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.current, ocupadas: taken }) });
+      if (!r.ok) throw new Error(String(r.status));
+      d = await r.json();
+    } catch {
+      if (ctx.current !== c || c.turn !== turn) return undefined;
+      history.current.pop(); setAi(false); setTyping(false);
+      return ruleReply(text); // el modelo no respondió: sigue con el guion
+    }
+    if (ctx.current !== c || c.turn !== turn) return undefined; // se reinició el chat mientras respondía
+    if (d.personas) c.pax = d.personas; if (d.hora) c.time = d.hora; if (d.dia) c.day = d.dia; if (d.nombre) c.name = d.nombre;
+    c.day = c.day || "hoy";
+    const pick = FREE.find((t) => t.id === d.mesa && !taken.includes(t.id)) || null;
+    if (c.phase === "done") return say(d.reply);
+    if (d.reservar && (pick || c.offer)) {
+      if (pick) c.offer = pick.id;
+      makeReservation(c.name || "Cliente"); say(d.reply);
+      return sync({ checkStep: 3 });
+    }
+    if (c.pax && c.time && !c.checked && (pick || /reserv|c[aá]mara|libre|lleno|colapsad/i.test(d.reply))) return checkThen(pick, d.reply);
+    if (pick) c.offer = pick.id;
+    c.phase = c.offer ? (!c.name && /nombre/i.test(d.reply) ? "name" : "offer") : "details";
+    say(d.reply);
+    return sync();
+  };
+
+  /* ── Guion de reglas ── */
+  const offerText = (p, pax) => `${p.lead} tengo libre la mesa ${p.id} ${p.where}, para ${pax}. ¿Te la separo?`;
+  const none = () => `A las ${ctx.current.time} ya no me queda una mesa libre para ${ctx.current.pax}. Si se libera alguna te aviso por aquí, o te puedo ofrecer otra hora.`;
+  const propose = (pref) => {
+    const c = ctx.current, p = pickTable(pref, c.pax, c.time, taken, c.declined);
+    if (!p) { c.declined = []; return bot(none()); }
+    c.offer = p.id; c.phase = "offer";
+    bot(p.id === view.offer && pref ? `${p.lead} la que me queda libre para ${c.pax} es la misma mesa ${p.id}, ${p.where}. ¿Te la separo?` : offerText(p, c.pax), 1100);
+    return sync();
   };
   const check = () => {
-    const c = ctx.current;
-    c.phase = "checking"; sync({ checkStep: 0 });
-    setTyping(true);
-    setAgentRun(checkRun(c));
-    later(() => setView((v) => ({ ...v, checkStep: 1 })), 3200);
-    later(() => setView((v) => ({ ...v, checkStep: 2 })), 5200);
-    later(() => { setView((v) => ({ ...v, checkStep: 3 })); propose(c.zone); }, 6400);
+    const c = ctx.current, p = pickTable(c.zone, c.pax, c.time, taken, c.declined);
+    checkThen(p, p ? offerText(p, c.pax) : none());
   };
   const askMissing = (greet) => {
     const c = ctx.current;
@@ -266,116 +343,67 @@ function ReservaScene({ reservation, onBook, next }) {
     if (c.pax > 12) { c.pax = null; bot("Para más de 12 personas te atiende el equipo de eventos, que te escribe por este chat. Si quieres una mesa, ¿para cuántos sería?"); return sync(); }
     if (c.pax && c.time) return check();
     bot(`${greet ? "¡Hola! De una. Cuéntame un poquito más: " : ""}${!c.pax && !c.time ? "¿para cuántas personas y a qué hora?" : !c.pax ? "¿para cuántas personas sería?" : "¿a qué hora les espero?"}`);
-    sync();
-  };
-
-  // Con el servidor desplegado, responde un modelo de IA; sin él, el guion de reglas de abajo.
-  const [ai, setAi] = useState(false);
-  const history = useRef([]);
-  useEffect(() => {
-    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => setAi(Boolean(h.chatConfigured))).catch(() => {});
-  }, []);
-  const say = (text) => { setTyping(false); history.current.push({ role: "assistant", content: text }); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); };
-  const askAi = async (text) => {
-    const c = ctx.current, turn = (c.turn = (c.turn || 0) + 1);
-    history.current.push({ role: "user", content: text });
-    setTyping(true);
-    let d;
-    try {
-      const r = await fetch(`${API_BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.current }) });
-      if (!r.ok) throw new Error(String(r.status));
-      d = await r.json();
-    } catch {
-      if (ctx.current !== c || c.turn !== turn) return;
-      history.current.pop(); setAi(false); setTyping(false);
-      return ruleReply(text); // el modelo no respondió: sigue con el guion
-    }
-    if (ctx.current !== c || c.turn !== turn) return; // se reinició el chat mientras respondía
-    if (d.personas) c.pax = d.personas; if (d.hora) c.time = d.hora; if (d.dia) c.day = d.dia; if (d.nombre) c.name = d.nombre;
-    c.day = c.day || "hoy";
-    if (d.oferta) c.offer = d.oferta;
-    if (d.reservar && c.offer && c.phase !== "done") {
-      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name: c.name || "Cliente", pax: c.pax || 2, space: c.offer === "ventana" ? "Ventana" : "Balcón", table: OFFER[c.offer], live: true, channel: "Chat de WhatsApp" };
-      c.phase = "done"; onBook(r); setAgentRun(bookRun(r)); say(d.reply);
-      return sync({ checkStep: 3 });
-    }
-    if (c.phase === "done") return say(d.reply);
-    if (c.offer && c.pax && c.time && !c.checked) {
-      // Primera oferta: antes de mostrarla se ve a los agentes revisar el sistema y la cámara.
-      c.checked = true; c.phase = "checking"; sync({ offer: null, checkStep: 0 });
-      setAgentRun(checkRun(c));
-      later(() => setView((v) => ({ ...v, checkStep: 1 })), 3200);
-      later(() => setView((v) => ({ ...v, checkStep: 2 })), 5200);
-      later(() => { c.phase = "offer"; say(d.reply); sync({ checkStep: 3 }); }, 6400);
-      return undefined;
-    }
-    c.phase = c.offer ? (d.nombre || !/nombre/i.test(d.reply) ? "offer" : "name") : "details";
-    say(d.reply);
     return sync();
   };
 
   const send = (raw) => {
     const text = raw.trim();
-    if (!text || typing) return;
+    if (!text || typing) return undefined;
     setDraft("");
     setMsgs((m) => [...m, { who: "u", text, at: hhmm() }]);
     return ai ? askAi(text) : ruleReply(text);
   };
   const ruleReply = (text) => {
     const c = ctx.current, u = understand(text);
+    history.current.push({ role: "user", content: text });
     if (c.phase === "start" || c.phase === "details") {
       if (u.pax) c.pax = u.pax; if (u.time) c.time = u.time; if (u.day) c.day = u.day; if (u.zone) c.zone = u.zone;
       c.day = c.day || "hoy";
       return askMissing(c.phase === "start");
     }
     if (c.phase === "offer") {
-      if (u.zone && u.zone !== c.offer) return propose(u.zone);
-      if (u.no && !u.yes) {
-        c.declined.push(c.offer);
-        const other = c.offer === "ventana" ? "balcon" : "ventana";
-        if (c.declined.includes(other)) { c.declined = []; return bot(`A las ${c.time} son las dos que tengo: ventana o balcón. Si se libera la terraza te aviso por aquí. ¿Te separo alguna?`); }
-        return offer(other, "Sin problema. También");
-      }
+      if (u.zone) return propose(u.zone);
+      if (u.no && !u.yes) { c.declined.push(c.offer); return propose(null); }
       if (u.yes) { c.phase = "name"; bot("De una. ¿A nombre de quién hago la reserva?"); return sync(); }
-      return bot(`¿Te separo la mesa ${tableText(c.offer)}?`);
+      return bot(`¿Te separo la mesa ${c.offer}?`);
     }
     if (c.phase === "name") {
       const name = cleanName(text) || "Cliente";
-      const zone = c.offer === "ventana" ? "Ventana" : "Balcón";
-      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time, name, pax: c.pax, space: zone, table: OFFER[c.offer], live: true, channel: "Chat de WhatsApp" };
-      c.phase = "done";
-      onBook(r); setAgentRun(bookRun(r));
-      bot(`Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table} ${tableText(c.offer).split(",")[0]}, ${c.day} a las ${c.time}, para ${c.pax}. Te escribo una hora antes para recordarte. ¡Te esperamos en TreeHouse!`, 1200);
+      const r = makeReservation(name);
+      bot(`Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table}, ${c.day} a las ${r.time}, para ${r.pax}. Te escribo una hora antes para recordarte. ¡Que tengas un lindo día!`, 1200);
       return sync();
     }
-    bot("A la orden. ¡Que tengas un lindo día!");
+    return bot("A la orden. ¡Que tengas un lindo día!");
   };
 
-  const reset = () => {
+  const clearChat = () => {
     timers.current.forEach(clearTimeout); timers.current = [];
     ctx.current = { phase: "start", declined: [] }; history.current = [];
-    setMsgs([]); setTyping(false); setDraft(""); onBook(null); setAgentRun({ ...watchRun(), key: `watch-${Date.now()}` });
+    setMsgs([]); setTyping(false); setDraft("");
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
+  const reset = () => { clearChat(); setCustomer(0); onBook(null); setAgentRun({ ...watchRun(), key: `watch-${Date.now()}` }); };
+  // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
+  const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
   const chips = typing ? [] : {
     start: ["Hola, quiero reservar una mesa"],
-    details: ["Para 4, hoy a las 8 de la noche"],
-    offer: view.offer === "ventana" ? ["No, yo quiero en la terraza", "Sí, esa me sirve"] : ["Ya, perfecto, hazme la reserva", "Mejor al lado de la ventana"],
-    name: ["A nombre de Carlos"],
+    details: ["Somos 5, hoy a las 8, al frente de los artistas"],
+    offer: ["Ya, perfecto, hazme la reserva", "¿Y en la terraza?"],
+    name: [`A nombre de ${["Carlos", "Andrea", "Mateo", "Sofía"][customer % 4]}`],
   }[view.phase] || [];
 
   const atHour = view.checkStep >= 3; // ya se cruzó con las reservas de la hora pedida
   const zones = ZONE_ORDER.map((z) => {
     const all = TABLES.filter((t) => t.zone === z);
-    const free = all.filter((t) => (atHour ? t.at === "f" && reservation?.table !== t.id : t.now === "f")).length;
+    const free = all.filter((t) => (atHour ? t.at === "f" && !taken.includes(t.id) : t.now === "f")).length;
     return { z, total: all.length, free };
   });
   const rows = useMemo(() => {
     const list = BOOKED.map(([time, name, pax, table]) => ({ time, name, pax, table }));
-    if (reservation) list.push({ time: reservation.time, name: reservation.name, pax: reservation.pax, table: reservation.table, fresh: true });
+    reservations.forEach((r) => list.push({ time: r.time, name: r.name, pax: r.pax, table: r.table, fresh: true }));
     return list.sort((a, b) => a.time.localeCompare(b.time));
-  }, [reservation]);
+  }, [reservations]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
@@ -391,7 +419,7 @@ function ReservaScene({ reservation, onBook, next }) {
             <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#A9B4AD] hover:text-white"><RotateCcw size={16} /></button>
           </div>
           <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
-            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">Chat de demostración, con el formato de WhatsApp</li>
+            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">Chat de demostración, con el formato de WhatsApp{customer > 0 ? ` · cliente ${customer + 1}` : ""}</li>
             {msgs.map((m, i) => (
               <li key={i} className={`flex ${m.who === "u" ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[84%] rounded-lg px-3 py-2 text-[13.5px] leading-snug shadow-sm ${m.who === "u" ? "rounded-tr-sm bg-[#DDEEDD] text-[#13241A]" : "rounded-tl-sm bg-white text-[#13241A]"}`}>
@@ -403,6 +431,9 @@ function ReservaScene({ reservation, onBook, next }) {
             {typing && <li className="flex justify-start"><div className="flex gap-1 rounded-lg rounded-tl-sm bg-white px-3 py-3 shadow-sm">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
             <li ref={endRef} aria-hidden="true" />
           </ol>
+          {view.phase === "done" && !typing && (
+            <div className="px-3 pb-2"><button onClick={nextCustomer} className="w-full rounded-full bg-[#13241A] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#20372A]">Ahora escribe otro cliente y pide lo mismo</button></div>
+          )}
           {chips.length > 0 && (
             <div className="flex flex-wrap gap-1.5 px-3 pb-2">
               {chips.map((c) => <button key={c} onClick={() => send(c)} className="rounded-full border border-[#13241A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#13241A] transition-colors hover:bg-[#13241A] hover:text-white">{c}</button>)}
@@ -434,15 +465,17 @@ function ReservaScene({ reservation, onBook, next }) {
           </div>
           <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
             <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking"}>
+              <div className="absolute flex items-center justify-center rounded-[3px] border border-dashed border-[#F2C9A8] bg-[#9C5F43]/35 text-[9.5px] font-semibold tracking-[0.12em] text-white"
+                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>ESCENARIO</div>
               {TABLES.map((t) => {
-                const mine = reservation?.table === t.id, offered = !reservation && view.phase !== "checking" && view.offer && OFFER[view.offer] === t.id && atHour;
+                const mine = reservations.find((r) => r.table === t.id), offered = !mine && (view.phase === "offer" || view.phase === "name") && view.offer === t.id && atHour;
                 const free = atHour ? t.at === "f" && !mine : t.now === "f";
                 const color = mine ? "#FFFFFF" : free ? "#8FE0A0" : "#E0A98C";
                 return (
                   <div key={t.id} className={`absolute rounded-[3px] transition-all duration-500 ${offered ? "demo-pulse" : ""}`}
                     style={{ left: `${(t.x / 1280) * 100}%`, top: `${(t.y / 720) * 100}%`, width: `${(t.w / 1280) * 100}%`, height: `${(t.h / 720) * 100}%`, border: `${mine || offered ? 2.5 : 1.5}px ${free || mine ? "solid" : "dashed"} ${color}`, background: mine ? "rgba(255,255,255,.22)" : offered ? "rgba(143,224,160,.22)" : "transparent", opacity: atHour && !free && !mine ? 0.55 : 1 }}>
                     <span className="absolute -top-[15px] left-0 whitespace-nowrap px-1 text-[9px] font-semibold leading-[14px]" style={{ background: color, color: "#0D1711" }}>
-                      {t.id} · {mine ? `${reservation.name.split(" ")[0]} ${reservation.time}` : `${t.seats} p`}
+                      {t.id} · {mine ? `${mine.name.split(" ")[0]} ${mine.time}` : `${t.seats} p`}
                     </span>
                   </div>
                 );
@@ -453,7 +486,7 @@ function ReservaScene({ reservation, onBook, next }) {
                 <Label>{atHour ? `Mesas libres a las ${view.time}` : "Mesas libres ahora"}</Label>
                 <ul className="flex flex-col gap-2 text-[12.5px]">
                   {zones.map(({ z, total, free }) => (
-                    <li key={z} className="grid grid-cols-[72px_1fr_auto] items-center gap-3">
+                    <li key={z} className="grid grid-cols-[76px_1fr_auto] items-center gap-3">
                       <span>{z}</span>
                       <span className="h-1.5 rounded bg-[#EEEEEA]"><span className="block h-1.5 rounded bg-[#C99672] transition-[width] duration-500" style={{ width: `${((total - free) / total) * 100}%` }} /></span>
                       <span className={free ? "font-semibold text-[#2F6B42]" : "text-[#9C5F43]"}>{free ? `${free} libre${free > 1 ? "s" : ""}` : "llena"}</span>
@@ -483,7 +516,7 @@ function ReservaScene({ reservation, onBook, next }) {
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>Reservas en el sistema</CardTitle>
-            {reservation && <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: barra e inventario <ArrowRight size={14} /></button>}
+            {reservations.length > 0 && <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: barra e inventario <ArrowRight size={14} /></button>}
           </div>
           <table className="mt-3 w-full text-[12.5px]">
             <tbody>
@@ -497,7 +530,7 @@ function ReservaScene({ reservation, onBook, next }) {
               ))}
             </tbody>
           </table>
-          {reservation && <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] text-[#5C6059]">La reserva {reservation.id} también aparece en la pestaña Salón. Nadie del equipo tuvo que contestar.</p>}
+          {reservations.length > 0 && <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] text-[#5C6059]">{reservations.length > 1 ? `Las ${reservations.length} reservas también aparecen` : `La reserva ${reservations[0].id} también aparece`} en la pestaña Salón. Nadie del equipo tuvo que contestar.</p>}
         </Card>
       </div>
     </div>
@@ -836,13 +869,14 @@ const SCENES = [
 
 export default function DemoView({ onReservation }) {
   const [scene, setScene] = useState("reserva");
-  const [reservation, setReservation] = useState(null);
+  const [reservations, setReservations] = useState([]);
+  const reservation = reservations[0] || null;
   const [stock, setStock] = useState(INITIAL_STOCK);
   const [log, setLog] = useState([]);
   const [invoice, setInvoice] = useState(null);
   const logId = useRef(0);
   const addLog = (entry) => setLog((l) => [{ ...entry, id: ++logId.current, at: hhmm() }, ...l].slice(0, 30));
-  const book = (r) => { setReservation(r); if (r) onReservation(r); };
+  const book = (r) => { setReservations((l) => (r ? [...l, r] : [])); if (r) onReservation(r); };
 
   return (
     <div className="th-scroll h-full overflow-y-auto">
@@ -866,7 +900,7 @@ export default function DemoView({ onReservation }) {
           })}
         </nav>
         {/* La escena 1 queda montada para no perder el chat al cambiar de escena */}
-        <div className={scene === "reserva" ? "" : "hidden"}><ReservaScene reservation={reservation} onBook={book} next={() => setScene("barra")} /></div>
+        <div className={scene === "reserva" ? "" : "hidden"}><ReservaScene reservations={reservations} onBook={book} next={() => setScene("barra")} /></div>
         {scene === "barra" && <BarScene stock={stock} setStock={setStock} log={log} addLog={addLog} next={() => setScene("ventas")} />}
         {scene === "ventas" && <SalesScene reservation={reservation} setStock={setStock} addLog={addLog} invoice={invoice} setInvoice={setInvoice} />}
       </div>

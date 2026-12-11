@@ -166,7 +166,7 @@ export default function TreeHouseOS() {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={activeTab} className="absolute inset-0"
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
-                {activeTab === "demo" && <DemoView onReservation={(r) => setLiveEvents((l) => [r, ...l.filter((x) => x.channel !== r.channel)])} />}
+                {activeTab === "demo" && <DemoView onReservation={(r) => setLiveEvents((l) => [r, ...l.filter((x) => x.id !== r.id)])} />}
                 {activeTab === "floor" && <FloorView events={events} />}
                 {activeTab === "insights" && <InsightsView />}
                 {activeTab === "menu" && <MenuView />}

@@ -6,22 +6,32 @@ const ENDPOINT = "https://llm-gateway.assemblyai.com/v1/chat/completions";
 const MODEL = process.env.CHAT_MODEL || "claude-haiku-5-5";
 const MAX_TURNS = 30, MAX_CHARS = 600;
 
+// Mesas libres esta noche (las mismas de FREE en src/DemoView.jsx). El resto del local está reservado.
+const FREE = [
+  { id: "E1", seats: 6, where: "justo al frente del escenario, la mejor vista de los artistas" },
+  { id: "V3", seats: 6, where: "a la izquierda del escenario, pegada a la ventana; todavía no tiene a nadie y desde ahí se ve bien a los artistas" },
+  { id: "V2", seats: 4, where: "al lado de la ventana" },
+  { id: "B1", seats: 4, where: "en el balcón, con vista al jardín" },
+];
+
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "personas", "hora", "dia", "oferta", "nombre", "reservar"],
+  required: ["reply", "personas", "hora", "dia", "mesa", "nombre", "reservar"],
   properties: {
     reply: { type: "string", description: "El mensaje de WhatsApp que se le envía al cliente." },
     personas: { type: "integer", description: "Número de personas si ya se sabe; 0 si todavía no." },
     hora: { type: "string", description: "Hora pedida en formato HH:MM de 24 horas; cadena vacía si todavía no se sabe." },
     dia: { type: "string", description: "Día pedido, en palabras cortas (hoy, mañana, sábado); cadena vacía si no se sabe." },
-    oferta: { type: "string", enum: ["", "ventana", "balcon"], description: "La mesa que le estás ofreciendo o que el cliente ya aceptó; vacía si todavía no ofreces ninguna." },
+    mesa: { type: "string", enum: ["", ...FREE.map((t) => t.id)], description: "Código de la mesa que le estás ofreciendo o que el cliente ya aceptó; vacío si todavía no ofreces ninguna." },
     nombre: { type: "string", description: "Nombre para la reserva; cadena vacía si todavía no lo dio." },
     reservar: { type: "boolean", description: "true solo en el mensaje en que confirmas la reserva ya hecha." },
   },
 };
 
-function systemPrompt() {
+function systemPrompt(taken) {
+  const free = FREE.filter((t) => !taken.includes(t.id));
+  const front = taken.includes("E1");
   const now = new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false });
   return `Eres el asistente de reservas de TreeHouse Cumbayá, un garden resto pub en Cumbayá, Quito, Ecuador. Atiendes a los clientes por WhatsApp. Ahora es ${now} (hora de Ecuador).
 
@@ -41,18 +51,21 @@ Datos del local:
 Cómo reservas:
 1. Necesitas el número de personas y la hora (y el día; si no lo dicen, asume hoy). Pide lo que falte, de forma natural y en un solo mensaje.
 2. Cuando ya tienes personas y hora, revisas el sistema de reservas y la cámara del salón (la distribución de mesas cambia durante el día) y ofreces una mesa. Dile al cliente que revisaste las reservas y la cámara.
-3. Disponibilidad real de esta noche, para cualquier hora que pidan dentro del horario:
-   - Ventana: queda libre la mesa V2, para 4. Es la primera que ofreces.
-   - Balcón: queda libre la mesa B1, para 4, con vista al jardín.
-   - Terraza: colapsada, las 6 mesas están reservadas. Si la piden, discúlpate, di que la terraza ya está colapsada a esa hora y ofrece la mesa del balcón.
-   - Salón: lleno, hay un cumpleaños de 12 y el resto está reservado. Si lo piden, ofrece ventana o balcón.
-   - Grupos de 5 a 8: se pueden unir dos mesas en la ventana o el balcón. Más de 12: los atiende el equipo de eventos, que les escribe por este mismo chat.
+3. Disponibilidad real de esta noche, para cualquier hora que pidan dentro del horario. Hay música en vivo: los artistas tocan en el escenario.
+   Mesas libres ahora mismo:
+${free.length ? free.map((t) => `   - Mesa ${t.id}, hasta ${t.seats} personas: ${t.where}.`).join("\n") : "   - Ninguna."}
+   Todo lo demás está reservado:
+   - Frente al escenario: ${front ? "las dos mesas ya están reservadas (una se reservó hace un momento por este mismo chat). Si piden estar al frente de los artistas, explícalo y ofrece la mesa de la izquierda (V3) si sigue libre, porque desde ahí todavía se ve a los artistas." : "solo queda la E1; la otra mesa del frente ya está reservada."}
+   - Terraza: colapsada, las 6 mesas están reservadas. Si la piden, discúlpate, di que la terraza ya está colapsada a esa hora y ofrece otra mesa libre (el balcón si el grupo cabe).
+   - Salón: lleno, hay un cumpleaños de 12 y el resto está reservado.
+   - Ofrece solo una mesa donde quepa el grupo. Si el cliente no pide un lugar, ofrece la ventana (V2) a grupos de hasta 4 y la del escenario a grupos de 5 o 6. Si no queda ninguna que sirva, dilo y propón otra hora o avisar si se libera algo.
+   - Más de 6 personas: esta noche no hay una mesa tan grande libre; los atiende el equipo de eventos, que les escribe por este mismo chat.
    - Si piden una hora fuera del horario o un día cerrado, explícalo y propón otra hora o día.
 4. Cuando el cliente acepta una mesa, pide el nombre para la reserva si no lo tienes.
 5. Con mesa aceptada y nombre, confirma la reserva: mesa, día, hora y personas, di que le escribes una hora antes para recordarle, y despídete deseándole un lindo día. Solo en ese mensaje pones "reservar" en true.
 6. No ofrezcas mesas que no están libres ni inventes otras.
 
-Respondes siempre con un objeto JSON con estos campos: reply (el mensaje para el cliente), personas (entero, 0 si no se sabe), hora ("HH:MM" en 24 horas, "" si no se sabe), dia ("" si no se sabe), oferta ("ventana", "balcon" o ""), nombre ("" si no se sabe) y reservar (true o false). Mantén en cada respuesta los datos que ya conoces de mensajes anteriores.`;
+Respondes siempre con un objeto JSON con estos campos: reply (el mensaje para el cliente), personas (entero, 0 si no se sabe), hora ("HH:MM" en 24 horas, "" si no se sabe), dia ("" si no se sabe), mesa (el código de la mesa ofrecida o aceptada, o ""), nombre ("" si no se sabe) y reservar (true o false). Mantén en cada respuesta los datos que ya conoces de mensajes anteriores.`;
 }
 
 function parse(content) {
@@ -72,6 +85,8 @@ export async function chatReply(key, payload) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
   if (!messages.length || messages[messages.length - 1].role !== "user") return { status: 400, body: { error: "Falta el mensaje del cliente." } };
 
+  const taken = (Array.isArray(payload?.ocupadas) ? payload.ocupadas : []).filter((id) => FREE.some((t) => t.id === id));
+
   let r;
   try {
     r = await fetch(ENDPOINT, {
@@ -80,7 +95,7 @@ export async function chatReply(key, payload) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: 1200,
-        messages: [{ role: "system", content: systemPrompt() }, ...messages],
+        messages: [{ role: "system", content: systemPrompt(taken) }, ...messages],
         response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } },
       }),
     });
@@ -102,7 +117,7 @@ export async function chatReply(key, payload) {
       personas: Number.isInteger(out.personas) && out.personas > 0 ? out.personas : null,
       hora: /^\d{1,2}:\d{2}$/.test(out.hora || "") ? out.hora.padStart(5, "0") : null,
       dia: out.dia ? String(out.dia).slice(0, 30) : null,
-      oferta: out.oferta === "ventana" || out.oferta === "balcon" ? out.oferta : null,
+      mesa: FREE.some((t) => t.id === out.mesa) && !taken.includes(out.mesa) ? out.mesa : null,
       nombre: out.nombre ? String(out.nombre).slice(0, 60) : null,
       reservar: out.reservar === true,
     },

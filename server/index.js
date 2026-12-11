@@ -3,6 +3,7 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { chatReply } from "../infra/lambda/chat.mjs";
 
 const app = express();
 const PORT = process.env.PORT || 8787;
@@ -14,13 +15,20 @@ const ALLOWED = (process.env.ALLOWED_ORIGINS || "https://crpozo.github.io").spli
 app.use("/api", (req, res, next) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED.includes(origin)) {
-    res.set({ "Access-Control-Allow-Origin": origin, Vary: "Origin", "Access-Control-Allow-Methods": "GET" });
+    res.set({ "Access-Control-Allow-Origin": origin, Vary: "Origin", "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "content-type" });
   }
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 
-app.get("/api/health", (_req, res) => res.json({ ok: true, voiceConfigured: hasKey() }));
+app.get("/api/health", (_req, res) => res.json({ ok: true, voiceConfigured: hasKey(), chatConfigured: hasKey() }));
+
+// Chat de reservas con un modelo de IA (misma key, por el LLM Gateway de AssemblyAI).
+app.post("/api/chat", express.json({ limit: "60kb" }), async (req, res) => {
+  if (!hasKey()) return res.status(503).json({ error: "Falta ASSEMBLYAI_API_KEY en el archivo .env del servidor." });
+  const out = await chatReply(process.env.ASSEMBLYAI_API_KEY.trim(), req.body);
+  res.status(out.status).json(out.body);
+});
 
 // Cada token sirve para una sola sesión: el navegador pide uno nuevo antes de cada llamada.
 app.get("/api/voice-token", async (_req, res) => {

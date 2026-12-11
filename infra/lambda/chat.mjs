@@ -1,0 +1,110 @@
+// Chat de reservas del demo: le pide la respuesta a un modelo de IA por el LLM Gateway de AssemblyAI
+// (misma API key que el agente de voz). Lo usan la Lambda (token.mjs) y el servidor local (server/index.js).
+// El prompt vive aquí, en el servidor, para que el endpoint no sirva de proxy abierto a un modelo.
+
+const ENDPOINT = "https://llm-gateway.assemblyai.com/v1/chat/completions";
+const MODEL = process.env.CHAT_MODEL || "claude-haiku-5-5";
+const MAX_TURNS = 30, MAX_CHARS = 600;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["reply", "personas", "hora", "dia", "oferta", "nombre", "reservar"],
+  properties: {
+    reply: { type: "string", description: "El mensaje de WhatsApp que se le envía al cliente." },
+    personas: { type: "integer", description: "Número de personas si ya se sabe; 0 si todavía no." },
+    hora: { type: "string", description: "Hora pedida en formato HH:MM de 24 horas; cadena vacía si todavía no se sabe." },
+    dia: { type: "string", description: "Día pedido, en palabras cortas (hoy, mañana, sábado); cadena vacía si no se sabe." },
+    oferta: { type: "string", enum: ["", "ventana", "balcon"], description: "La mesa que le estás ofreciendo o que el cliente ya aceptó; vacía si todavía no ofreces ninguna." },
+    nombre: { type: "string", description: "Nombre para la reserva; cadena vacía si todavía no lo dio." },
+    reservar: { type: "boolean", description: "true solo en el mensaje en que confirmas la reserva ya hecha." },
+  },
+};
+
+function systemPrompt() {
+  const now = new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false });
+  return `Eres el asistente de reservas de TreeHouse Cumbayá, un garden resto pub en Cumbayá, Quito, Ecuador. Atiendes a los clientes por WhatsApp. Ahora es ${now} (hora de Ecuador).
+
+Cómo escribes:
+- Como una anfitriona quiteña amable y despierta: cálida, directa, natural. Puedes usar expresiones ecuatorianas como "de una", "claro que sí", "con gusto", sin exagerar.
+- Mensajes cortos de WhatsApp, de una a tres frases. Sin listas, sin markdown, como mucho un emoji y solo de vez en cuando.
+- Contesta lo que la persona realmente dijo. Si pregunta otra cosa (horarios, dirección, comida, si pueden ir con niños o mascotas), respóndele primero y luego vuelve a la reserva. Nunca repitas la misma frase dos veces.
+- Trata de "tú". No digas que eres una IA salvo que te pregunten; si preguntan, di que eres el asistente virtual de TreeHouse.
+
+Datos del local:
+- Dirección: Av. Francisco de Orellana, Cumbayá.
+- Horario: miércoles a sábado de 12:30 a 02:00, domingo de 12:30 a 18:00. Lunes y martes cerrado.
+- Zonas: ventana, salón, terraza y balcón (con vista al jardín).
+- Cocina de parrilla y mariscos, y coctelería de autor (margarita, mojito, gin tonic, apple mule). No inventes precios ni platos concretos: si preguntan el detalle, ofrece enviar la carta.
+- Lo que no sepas (parqueadero, música en vivo, promociones, alergias), dilo con honestidad y ofrece confirmarlo con el equipo.
+
+Cómo reservas:
+1. Necesitas el número de personas y la hora (y el día; si no lo dicen, asume hoy). Pide lo que falte, de forma natural y en un solo mensaje.
+2. Cuando ya tienes personas y hora, revisas el sistema de reservas y la cámara del salón (la distribución de mesas cambia durante el día) y ofreces una mesa. Dile al cliente que revisaste las reservas y la cámara.
+3. Disponibilidad real de esta noche, para cualquier hora que pidan dentro del horario:
+   - Ventana: queda libre la mesa V2, para 4. Es la primera que ofreces.
+   - Balcón: queda libre la mesa B1, para 4, con vista al jardín.
+   - Terraza: colapsada, las 6 mesas están reservadas. Si la piden, discúlpate, di que la terraza ya está colapsada a esa hora y ofrece la mesa del balcón.
+   - Salón: lleno, hay un cumpleaños de 12 y el resto está reservado. Si lo piden, ofrece ventana o balcón.
+   - Grupos de 5 a 8: se pueden unir dos mesas en la ventana o el balcón. Más de 12: los atiende el equipo de eventos, que les escribe por este mismo chat.
+   - Si piden una hora fuera del horario o un día cerrado, explícalo y propón otra hora o día.
+4. Cuando el cliente acepta una mesa, pide el nombre para la reserva si no lo tienes.
+5. Con mesa aceptada y nombre, confirma la reserva: mesa, día, hora y personas, di que le escribes una hora antes para recordarle, y despídete deseándole un lindo día. Solo en ese mensaje pones "reservar" en true.
+6. No ofrezcas mesas que no están libres ni inventes otras.
+
+Respondes siempre con un objeto JSON con estos campos: reply (el mensaje para el cliente), personas (entero, 0 si no se sabe), hora ("HH:MM" en 24 horas, "" si no se sabe), dia ("" si no se sabe), oferta ("ventana", "balcon" o ""), nombre ("" si no se sabe) y reservar (true o false). Mantén en cada respuesta los datos que ya conoces de mensajes anteriores.`;
+}
+
+function parse(content) {
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((p) => p?.text || "").join("") : "";
+  try { return JSON.parse(text); } catch { /* sigue */ }
+  const m = text.match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch { /* sigue */ } }
+  return text.trim() ? { reply: text.trim() } : null;
+}
+
+// Devuelve { status, body } listo para responder por HTTP.
+export async function chatReply(key, payload) {
+  const raw = Array.isArray(payload?.messages) ? payload.messages : [];
+  const messages = raw
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-MAX_TURNS)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
+  if (!messages.length || messages[messages.length - 1].role !== "user") return { status: 400, body: { error: "Falta el mensaje del cliente." } };
+
+  let r;
+  try {
+    r = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 1200,
+        messages: [{ role: "system", content: systemPrompt() }, ...messages],
+        response_format: { type: "json_schema", json_schema: { name: "respuesta_reserva", schema: SCHEMA, strict: true } },
+      }),
+    });
+  } catch (err) {
+    return { status: 502, body: { error: `No se pudo contactar al modelo: ${err.message}` } };
+  }
+  if (!r.ok) {
+    const detail = (await r.text()).slice(0, 300);
+    console.error("LLM Gateway", r.status, detail);
+    return { status: 502, body: { error: `El modelo rechazó la solicitud (${r.status}).`, detail } };
+  }
+  const data = await r.json();
+  const out = parse(data?.choices?.[0]?.message?.content);
+  if (!out?.reply) return { status: 502, body: { error: "El modelo no devolvió una respuesta." } };
+  return {
+    status: 200,
+    body: {
+      reply: String(out.reply),
+      personas: Number.isInteger(out.personas) && out.personas > 0 ? out.personas : null,
+      hora: /^\d{1,2}:\d{2}$/.test(out.hora || "") ? out.hora.padStart(5, "0") : null,
+      dia: out.dia ? String(out.dia).slice(0, 30) : null,
+      oferta: out.oferta === "ventana" || out.oferta === "balcon" ? out.oferta : null,
+      nombre: out.nombre ? String(out.nombre).slice(0, 60) : null,
+      reservar: out.reservar === true,
+    },
+  };
+}

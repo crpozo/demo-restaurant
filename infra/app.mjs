@@ -24,7 +24,7 @@ const fn = new lambda.Function(stack, "TokenFn", {
   handler: "token.handler",
   code: lambda.Code.fromAsset(path.join(here, "lambda")),
   memorySize: 256,
-  timeout: cdk.Duration.seconds(10),
+  timeout: cdk.Duration.seconds(30),
   environment: { KEY_PARAM },
   logGroup: new logs.LogGroup(stack, "TokenFnLogs", {
     retention: logs.RetentionDays.TWO_WEEKS,
@@ -43,7 +43,8 @@ const url = fn.addFunctionUrl({
   authType: lambda.FunctionUrlAuthType.NONE,
   cors: {
     allowedOrigins: ALLOWED_ORIGINS,
-    allowedMethods: [lambda.HttpMethod.GET],
+    allowedMethods: [lambda.HttpMethod.GET, lambda.HttpMethod.POST],
+    allowedHeaders: ["content-type"],
     maxAge: cdk.Duration.hours(1),
   },
 });

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
+import { API_BASE } from "./voice/agentConfig.js";
 import { ArrowRight, Camera, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
@@ -268,11 +269,59 @@ function ReservaScene({ reservation, onBook, next }) {
     sync();
   };
 
+  // Con el servidor desplegado, responde un modelo de IA; sin él, el guion de reglas de abajo.
+  const [ai, setAi] = useState(false);
+  const history = useRef([]);
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => setAi(Boolean(h.chatConfigured))).catch(() => {});
+  }, []);
+  const say = (text) => { setTyping(false); history.current.push({ role: "assistant", content: text }); setMsgs((m) => [...m, { who: "b", text, at: hhmm() }]); };
+  const askAi = async (text) => {
+    const c = ctx.current, turn = (c.turn = (c.turn || 0) + 1);
+    history.current.push({ role: "user", content: text });
+    setTyping(true);
+    let d;
+    try {
+      const r = await fetch(`${API_BASE}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history.current }) });
+      if (!r.ok) throw new Error(String(r.status));
+      d = await r.json();
+    } catch {
+      if (ctx.current !== c || c.turn !== turn) return;
+      history.current.pop(); setAi(false); setTyping(false);
+      return ruleReply(text); // el modelo no respondió: sigue con el guion
+    }
+    if (ctx.current !== c || c.turn !== turn) return; // se reinició el chat mientras respondía
+    if (d.personas) c.pax = d.personas; if (d.hora) c.time = d.hora; if (d.dia) c.day = d.dia; if (d.nombre) c.name = d.nombre;
+    c.day = c.day || "hoy";
+    if (d.oferta) c.offer = d.oferta;
+    if (d.reservar && c.offer && c.phase !== "done") {
+      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name: c.name || "Cliente", pax: c.pax || 2, space: c.offer === "ventana" ? "Ventana" : "Balcón", table: OFFER[c.offer], live: true, channel: "Chat de WhatsApp" };
+      c.phase = "done"; onBook(r); setAgentRun(bookRun(r)); say(d.reply);
+      return sync({ checkStep: 3 });
+    }
+    if (c.phase === "done") return say(d.reply);
+    if (c.offer && c.pax && c.time && !c.checked) {
+      // Primera oferta: antes de mostrarla se ve a los agentes revisar el sistema y la cámara.
+      c.checked = true; c.phase = "checking"; sync({ offer: null, checkStep: 0 });
+      setAgentRun(checkRun(c));
+      later(() => setView((v) => ({ ...v, checkStep: 1 })), 3200);
+      later(() => setView((v) => ({ ...v, checkStep: 2 })), 5200);
+      later(() => { c.phase = "offer"; say(d.reply); sync({ checkStep: 3 }); }, 6400);
+      return undefined;
+    }
+    c.phase = c.offer ? (d.nombre || !/nombre/i.test(d.reply) ? "offer" : "name") : "details";
+    say(d.reply);
+    return sync();
+  };
+
   const send = (raw) => {
     const text = raw.trim();
     if (!text || typing) return;
     setDraft("");
     setMsgs((m) => [...m, { who: "u", text, at: hhmm() }]);
+    return ai ? askAi(text) : ruleReply(text);
+  };
+  const ruleReply = (text) => {
     const c = ctx.current, u = understand(text);
     if (c.phase === "start" || c.phase === "details") {
       if (u.pax) c.pax = u.pax; if (u.time) c.time = u.time; if (u.day) c.day = u.day; if (u.zone) c.zone = u.zone;
@@ -304,7 +353,7 @@ function ReservaScene({ reservation, onBook, next }) {
 
   const reset = () => {
     timers.current.forEach(clearTimeout); timers.current = [];
-    ctx.current = { phase: "start", declined: [] };
+    ctx.current = { phase: "start", declined: [] }; history.current = [];
     setMsgs([]); setTyping(false); setDraft(""); onBook(null); setAgentRun({ ...watchRun(), key: `watch-${Date.now()}` });
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
@@ -337,7 +386,7 @@ function ReservaScene({ reservation, onBook, next }) {
             <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[14px] font-semibold">TreeHouse Cumbayá</span>
-              <span className="block text-[11.5px] text-[#A9B4AD]">{typing ? "escribiendo…" : "en línea · asistente de reservas"}</span>
+              <span className="block text-[11.5px] text-[#A9B4AD]">{typing ? "escribiendo…" : ai ? "en línea · asistente con IA" : "en línea · asistente de reservas"}</span>
             </span>
             <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#A9B4AD] hover:text-white"><RotateCcw size={16} /></button>
           </div>
@@ -365,7 +414,7 @@ function ReservaScene({ reservation, onBook, next }) {
             <button type="submit" aria-label="Enviar" disabled={!draft.trim() || typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
         </div>
-        <p className="mt-3 text-center text-[12px] text-[#6C7067]">Toca las respuestas sugeridas o escribe lo que quieras.</p>
+        <p className="mt-3 text-center text-[12px] text-[#6C7067]">{ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
       </div>
 
       {/* Lo que hace el sistema */}

@@ -1,5 +1,6 @@
 // Servidor de tokens del demo: guarda la API key de AssemblyAI fuera del navegador
 // y entrega tokens temporales de un solo uso. Equivale a server/index.js en local.
+import { chatReply } from "./chat.mjs";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 
 const TOKEN_ENDPOINT = "https://agents.assemblyai.com/v1/token";
@@ -30,7 +31,17 @@ export const handler = async (event) => {
     console.error("No se pudo leer la key en SSM:", err.name);
   }
 
-  if (path === "/api/health") return json(200, { ok: true, voiceConfigured: Boolean(key) });
+  if (path === "/api/health") return json(200, { ok: true, voiceConfigured: Boolean(key), chatConfigured: Boolean(key) });
+
+  // Chat de reservas con un modelo de IA (misma key, por el LLM Gateway de AssemblyAI).
+  if (path === "/api/chat") {
+    if (event.requestContext?.http?.method !== "POST") return json(405, { error: "Usa POST." });
+    if (!key) return json(503, { error: "Falta la key de AssemblyAI en el servidor." });
+    let payload = null;
+    try { payload = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString("utf8") : event.body || "{}"); } catch { return json(400, { error: "JSON inválido." }); }
+    const out = await chatReply(key, payload);
+    return json(out.status, out.body);
+  }
 
   if (path === "/api/voice-token") {
     if (!key) return json(503, { error: "Falta la key de AssemblyAI en el servidor." });

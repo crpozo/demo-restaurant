@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
-import { ArrowRight, Camera, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bookmark, Camera, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
    1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
@@ -290,6 +290,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   const [agentRun, setAgentRun] = useState(null); // los agentes solo actúan cuando llega un mensaje
   const [customer, setCustomer] = useState(0);
+  const [screen, setScreen] = useState("ad"); // el cliente llega desde un anuncio en redes y pasa al chat
   const [freed, setFreed] = useState({ id: null, step: 0 }); // mesa que canceló: 1 cancelada · 2 se levantan · 3 vacía
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
@@ -452,7 +453,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     setMsgs([]); setTyping(false); setDraft("");
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
-  const reset = () => { clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
+  const reset = () => { setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
@@ -503,6 +504,29 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
       {/* Teléfono */}
       <div className="mx-auto flex w-full max-w-[380px] flex-col xl:min-h-0">
         <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
+          {screen === "ad" ? (
+            <div className="flex min-h-0 flex-1 flex-col bg-white">
+              <div className="flex shrink-0 items-center justify-between border-b border-[#EEEEEA] px-3 py-2 text-[13px] font-semibold text-[#13241A]"><span>Instagram</span><span className="flex gap-3 text-[#13241A]"><Heart size={17} strokeWidth={1.7} /><Send size={17} strokeWidth={1.7} /></span></div>
+              <div className="flex shrink-0 items-center gap-2 px-3 py-2">
+                <span className="th-display flex h-8 w-8 items-center justify-center rounded-full bg-[#13241A] text-[11px] text-white">TH</span>
+                <span className="leading-tight"><span className="block text-[12.5px] font-semibold text-[#13241A]">treehouse.cumbaya</span><span className="block text-[11px] text-[#6C7067]">Publicidad</span></span>
+              </div>
+              <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0D1711]">
+                <img src={`${import.meta.env.BASE_URL}cameras/terraza.jpg`} alt="Mesas de la terraza de un restaurante" className="h-full w-full object-cover" />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1711]/90 to-transparent px-3 pb-3 pt-10 text-white">
+                  <div className="th-display text-[21px] leading-tight">Música en vivo esta noche</div>
+                  <div className="mt-0.5 text-[12px] text-white/85">Reserve su mesa frente al escenario.</div>
+                </div>
+              </div>
+              <button onClick={() => { setScreen("chat"); send("Hola, vi su anuncio en Instagram y quiero reservar una mesa"); }} className="flex shrink-0 items-center justify-between bg-[#13241A] px-3 py-2.5 text-left text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">
+                <span className="flex items-center gap-2"><MessageCircle size={15} /> Reservar por WhatsApp</span><ArrowRight size={15} />
+              </button>
+              <div className="shrink-0 px-3 py-2">
+                <div className="flex items-center justify-between text-[#13241A]"><span className="flex gap-3"><Heart size={19} strokeWidth={1.7} /><MessageCircle size={19} strokeWidth={1.7} /><Send size={19} strokeWidth={1.7} /></span><Bookmark size={19} strokeWidth={1.7} /></div>
+                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Parrilla, coctelería de autor y artistas en vivo. Escríbanos y le reservamos su mesa en segundos.</p>
+              </div>
+            </div>
+          ) : (<>
           <div className="flex items-center gap-3 bg-[#13241A] px-4 py-3 text-white">
             <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
             <span className="min-w-0 flex-1 leading-tight">
@@ -540,8 +564,9 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
               className="min-w-0 flex-1 rounded-full border border-[#E4E4E0] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
             <button type="submit" aria-label="Enviar" disabled={!draft.trim() || typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
+          </>)}
         </div>
-        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
+        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{screen === "ad" ? "Anuncio de ejemplo: al tocarlo, el cliente pasa al chat." : ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
       </div>
 
       {/* Lo que hacen los agentes */}

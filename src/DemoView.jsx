@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
-import { ArrowRight, Bookmark, Camera, Drum, Guitar, MicVocal, Music, Piano, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bookmark, Camera, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
    1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
@@ -511,15 +511,28 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
               <div className="absolute rounded-[5px] border-2 border-[#F2C9A8] bg-[#F2C9A8]/15" style={{ left: `${(695 / 1280) * 100}%`, top: `${(58 / 720) * 100}%`, width: `${(515 / 1280) * 100}%`, height: `${(372 / 720) * 100}%` }}>
                 <span className="absolute bottom-0 right-0 rounded-tl-[4px] bg-[#F2C9A8] px-1.5 text-[9.5px] font-bold leading-[15px] tracking-[0.12em] text-[#0D1711]">TERRAZA</span>
               </div>
-              {/* Escenario con la banda tocando (dibujada sobre la toma) */}
-              <div className="absolute overflow-hidden rounded-[4px] border border-[#F2C9A8] text-white"
-                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%`, background: "radial-gradient(ellipse at 25% 0%, rgba(255,214,150,.55), transparent 55%), radial-gradient(ellipse at 75% 0%, rgba(255,170,120,.5), transparent 55%), rgba(60,32,20,.92)" }}>
-                <div className="flex h-[62%] items-center justify-around px-[6%]">
-                  {[Guitar, MicVocal, Drum, Piano].map((Icon, i) => (
-                    <span key={i} className="demo-band flex aspect-square h-[82%] items-center justify-center rounded-full bg-[#0D1711] ring-1 ring-[#F2C9A8]" style={{ animationDelay: `${i * 0.18}s` }}><Icon className="h-[62%] w-[62%]" strokeWidth={1.8} /></span>
-                  ))}
-                </div>
-                <div className="flex h-[38%] items-center justify-center gap-1 whitespace-nowrap bg-[#0D1711]/70 text-[8.5px] font-bold tracking-[0.12em]"><Music className="demo-band h-[70%] w-auto text-[#F2C9A8]" strokeWidth={2} />BANDA EN VIVO</div>
+              {/* Escenario visto desde arriba, con la banda tocando (dibujado sobre la toma) */}
+              <div className="absolute" style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>
+                <span className="absolute -top-[15px] left-0 z-10 whitespace-nowrap bg-[#F2C9A8] px-1 text-[9px] font-semibold leading-[14px] text-[#0D1711]">Escenario · banda en vivo</span>
+                <svg viewBox="0 0 346 104" preserveAspectRatio="none" className="h-full w-full" style={{ filter: "drop-shadow(0 2px 6px rgba(0,0,0,.6))" }} aria-hidden="true">
+                  <defs>
+                    <radialGradient id="st-l1"><stop offset="0" stopColor="#FFD9A0" stopOpacity=".75" /><stop offset="1" stopColor="#FFD9A0" stopOpacity="0" /></radialGradient>
+                    <radialGradient id="st-l2"><stop offset="0" stopColor="#FF9E7A" stopOpacity=".6" /><stop offset="1" stopColor="#FF9E7A" stopOpacity="0" /></radialGradient>
+                    <pattern id="st-wood" width="346" height="13" patternUnits="userSpaceOnUse"><rect width="346" height="13" fill="#3B2416" /><rect y="12" width="346" height="1" fill="#24150D" /></pattern>
+                  </defs>
+                  <rect x="1" y="1" width="344" height="102" rx="5" fill="url(#st-wood)" stroke="#F2C9A8" strokeWidth="1.5" />
+                  <g className="demo-lights"><ellipse cx="86" cy="52" rx="80" ry="46" fill="url(#st-l1)" /><ellipse cx="262" cy="52" rx="80" ry="46" fill="url(#st-l2)" /><ellipse cx="174" cy="58" rx="60" ry="40" fill="url(#st-l1)" /></g>
+                  {/* parlantes al frente */}
+                  <rect x="10" y="8" width="26" height="15" rx="2" fill="#0E0E10" stroke="#3A3A3E" /><rect x="310" y="8" width="26" height="15" rx="2" fill="#0E0E10" stroke="#3A3A3E" />
+                  {/* guitarrista */}
+                  <g className="demo-sway"><ellipse cx="70" cy="56" rx="17" ry="10" fill="#1E2A38" /><circle cx="70" cy="56" r="7.5" fill="#2A1B12" /><g transform="rotate(-24 70 44)"><ellipse cx="62" cy="42" rx="9" ry="6.5" fill="#B5652C" stroke="#5C2F12" /><rect x="70" y="40.5" width="26" height="3" rx="1" fill="#5C2F12" /></g></g>
+                  {/* cantante con micrófono */}
+                  <g className="demo-sway" style={{ animationDelay: ".2s" }}><ellipse cx="150" cy="42" rx="16" ry="10" fill="#7A2E2E" /><circle cx="150" cy="42" r="7.5" fill="#1A1210" /><line x1="150" y1="30" x2="150" y2="18" stroke="#B9B9BE" strokeWidth="1.6" /><circle cx="150" cy="17" r="3" fill="#D8D8DC" /></g>
+                  {/* batería */}
+                  <g><circle cx="205" cy="62" r="13" fill="#8A1F1F" stroke="#E8E2D6" strokeWidth="2" /><circle cx="186" cy="48" r="7.5" fill="#E8E2D6" stroke="#8C8478" /><circle cx="223" cy="46" r="7.5" fill="#E8E2D6" stroke="#8C8478" /><circle cx="180" cy="70" r="9" fill="#C9A64A" opacity=".9" className="demo-hit" /><circle cx="231" cy="68" r="10" fill="#C9A64A" opacity=".9" className="demo-hit" style={{ animationDelay: ".3s" }} /><ellipse cx="205" cy="84" rx="15" ry="8" fill="#22262B" /><circle cx="205" cy="84" r="7" fill="#3B2A1E" /></g>
+                  {/* teclado */}
+                  <g className="demo-sway" style={{ animationDelay: ".35s" }}><rect x="262" y="34" width="50" height="13" rx="1.5" fill="#F3F0E8" stroke="#18181A" /><g fill="#18181A">{[0, 1, 2, 3, 4, 5, 6, 7].map((k) => <rect key={k} x={266 + k * 5.6} y="34" width="2.6" height="7.5" />)}</g><ellipse cx="287" cy="62" rx="16" ry="9.5" fill="#2F3B2F" /><circle cx="287" cy="62" r="7.5" fill="#3A2416" /></g>
+                </svg>
               </div>
               {TABLES.map((t) => {
                 const mine = reservations.find((r) => r.table === t.id), offered = !mine && (view.phase === "offer" || view.phase === "name") && view.offer === t.id && atHour;
@@ -1051,7 +1064,12 @@ export default function DemoView({ onReservation }) {
         @keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143,224,160,.7); } 50% { box-shadow: 0 0 0 7px rgba(143,224,160,0); } }
         .demo-pulse { animation: demo-pulse 1.4s ease-out infinite; }
         @keyframes demo-band { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-8%) scale(1.07); } }
-        .demo-band { animation: demo-band .62s ease-in-out infinite; }
+        @keyframes demo-sway { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(.6%, -2.2%); } }
+        .demo-sway { animation: demo-sway .7s ease-in-out infinite; }
+        @keyframes demo-hit { 0%, 100% { opacity: .9; } 50% { opacity: .45; } }
+        .demo-hit { animation: demo-hit .35s linear infinite; }
+        @keyframes demo-lights { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+        .demo-lights { animation: demo-lights 1.8s ease-in-out infinite; }
       `}</style>
       <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 xl:h-full xl:min-h-[560px]`}>
         <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">

@@ -9,7 +9,7 @@ import { Bot, Check, Lock, MousePointer2 } from "lucide-react";
    paso = { a: agente, say: texto, open | type: [campo, valor] | click: true | read: fila, mark } */
 
 export const AGENTS = {
-  chat: ["Agente de conversación", "Atiende el chat de Instagram"],
+  chat: ["Agente de conversación", "Atiende WhatsApp, Instagram y llamadas"],
   vision: ["Agente de visión", "Lee las cámaras"],
   reservas: ["Agente de reservas", "Opera el sistema de reservas"],
   inventario: ["Agente de inventario", "Opera el ERP de inventario"],

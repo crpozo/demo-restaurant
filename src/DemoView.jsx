@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
-import { ArrowRight, Bookmark, Camera, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bookmark, Camera, Phone, PhoneOff, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
    1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
@@ -75,13 +75,26 @@ const checkRun = (c, pick, taken) => {
     ],
   };
 };
+// Llamada de ejemplo: tiempos (en segundos) de cada frase en public/demo/llamada.mp3.
+const CALL = [
+  ["a", 0.6, 6.63, "TreeHouse Cumbayá, buenas noches. Le atiende el asistente de reservas. ¿En qué le puedo ayudar?"],
+  ["c", 7.13, 10.24, "Buenas noches. Quiero reservar una mesa para hoy."],
+  ["a", 10.74, 13.75, "Con mucho gusto. ¿Para cuántas personas y a qué hora?"],
+  ["c", 14.25, 18.14, "Somos cuatro, a las ocho y media. Si se puede, junto a la ventana."],
+  ["a", 18.74, 22.45, "Permítame un momento, reviso las reservas y la cámara del salón."],
+  ["a", 25.65, 34.43, "Gracias por esperar. A las ocho y media tengo disponible la mesa V2, junto a la ventana, para cuatro personas. ¿Desea que se la reserve?"],
+  ["c", 35.03, 37.61, "Sí, por favor. A nombre de Andrés Molina."],
+  ["a", 39.81, 50.76, "Listo, señor Molina. Su reserva queda confirmada: hoy a las ocho y media, mesa V2, para cuatro personas. Le enviaremos un recordatorio por WhatsApp. ¡Que tenga un lindo día!"],
+  ["c", 51.26, 53.06, "Muchas gracias. Hasta luego."],
+].map(([who, t, end, text]) => ({ who, t, end, text }));
+const hhmmss = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 // Mensaje que no necesita la computadora: el agente de conversación lee y contesta.
 const msgRun = (text) => ({
   key: `msg-${Date.now()}`, agents: ["chat", "reservas", "vision"], apps: [],
   steps: [
     { a: "chat", say: `Lee el mensaje del cliente: "${text.length > 60 ? `${text.slice(0, 60)}…` : text}"` },
     { a: "chat", say: "Entiende qué pide y qué datos faltan." },
-    { a: "chat", say: "Le responde por el chat de Instagram." },
+    { a: "chat", say: "Le responde por el chat." },
   ],
 });
 const pourRun = (k, amount, drink) => ({
@@ -206,7 +219,7 @@ const invoiceRun = ({ table, buyer, buyerId, subtotal, service, iva, total }) =>
     { a: "factura", say: "Recibe la autorización.", read: 1, mark: 4 },
     { a: "inventario", say: "Descuenta del inventario el licor de los cocteles vendidos." },
     { a: "factura", say: "Cuadra la venta con la factura para el cierre de caja." },
-    { a: "chat", say: "Envía la factura al cliente por el mismo chat y por correo." },
+    { a: "chat", say: "Envía la factura al cliente por WhatsApp y correo." },
   ],
 });
 
@@ -298,13 +311,17 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const [unread, setUnread] = useState(false);
   const [unread2, setUnread2] = useState(false);
   const send2Ref = useRef(null);
+  const ig = tab === "b";
+  // Pestaña "Llamada": dos voces grabadas (cliente y asistente) reservan una mesa; los agentes trabajan al ritmo del audio.
+  const [call, setCall] = useState({ state: "idle", t: 0 }); // idle · live · done
+  const audio = useRef(null), callFired = useRef({});
   const [screen, setScreen] = useState("ad"); // el cliente llega desde un anuncio en redes y pasa al chat
   const [freed, setFreed] = useState({ id: null, step: 0 }); // mesa que canceló: 1 cancelada · 2 se levantan · 3 vacía
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
   const endRef = useRef(null);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [msgs.length, typing, msgs2.length, typing2, tab]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [msgs.length, typing, msgs2.length, typing2, tab, Math.floor(call.t / 2)]);
   const taken = reservations.map((r) => r.table);
 
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
@@ -315,7 +332,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const marks = useRef(null);
   const makeReservation = (name, text) => {
     const c = ctx.current, t = TABLES.find((x) => x.id === c.offer);
-    const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de Instagram" };
+    const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de WhatsApp" };
     c.phase = "saving"; setTyping(true); sync();
     marks.current = (m) => {
       if (m === 1) { c.res = r; onBook(r); } // el agente guardó: aparece en la cámara y en la lista
@@ -340,6 +357,32 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   };
 
   // Después de reservar: una mesa de la terraza cancela y el asistente le escribe al cliente por su cuenta.
+  const startCall = () => {
+    const a = audio.current; if (!a) return;
+    callFired.current = {}; a.currentTime = 0; setCall({ state: "live", t: 0 });
+    marks.current = null; setAgentRun(null);
+    a.play().catch(() => {});
+  };
+  const endCall = () => { audio.current?.pause(); setCall((c) => ({ ...c, state: "done" })); };
+  const onCallTime = () => {
+    const a = audio.current, t = a.currentTime, f = callFired.current;
+    setCall((c) => (c.state === "live" ? { state: "live", t } : c));
+    const tb = TABLES.find((x) => x.id === (taken.includes("V2") ? "B1" : "V2"));
+    const c = { pax: 4, time: "20:30", day: "hoy", zone: "ventana" };
+    if (t >= CALL[4].t && !f.check) { // "Permítame un momento": revisa reservas y cámara
+      f.check = true;
+      setView((v) => ({ ...v, time: c.time, checkStep: 0 }));
+      marks.current = (m) => { if (m >= 1 && m <= 3) setView((v) => ({ ...v, checkStep: m })); };
+      setAgentRun(checkRun(c, { id: tb.id }, taken));
+    }
+    if (t >= CALL[6].end && !f.book) { // el cliente da el nombre: guarda la reserva
+      f.book = true;
+      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: "Hoy", time: c.time, name: "Andrés Molina", pax: c.pax, space: tb.zone, table: tb.id, live: true, channel: "Llamada atendida por el asistente" };
+      marks.current = (m) => { if (m === 1) onBook(r); };
+      setAgentRun(bookRun(r));
+    }
+  };
+
   const cancelTarget = () => {
     const r = ctx.current.res; if (!r) return null;
     const t = TABLES.find((x) => x.id === (r.pax <= 4 ? "T5" : "T4")), b = BOOKED.find((x) => x[3] === t.id);
@@ -480,7 +523,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     setMsgs([]); setTyping(false); setDraft(""); setMsgs2([]); setTyping2(false); setTab("a"); setUnread(false); setUnread2(false);
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
-  const reset = () => { setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
+  const reset = () => { audio.current?.pause(); setCall({ state: "idle", t: 0 }); setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
@@ -555,19 +598,48 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1.3fr)]">
       {/* Teléfono */}
       <div className="mx-auto flex w-full max-w-[380px] flex-col xl:min-h-0">
-        {screen === "chat" && (
-          <div role="tablist" aria-label="Chats" className="mb-2 grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] text-[11.5px]">
-            {[["a", "Chat 1", "Cliente que reserva"], ["b", "Chat 2", "Cliente que cancela"]].map(([id, n, l]) => (
-              <button key={id} role="tab" aria-selected={tab === id} disabled={id === "b" && !ctx.current.res} onClick={() => { setTab(id); if (id === "a") setUnread(false); else setUnread2(false); }}
-                className={`relative px-2 py-1.5 text-left leading-tight transition-colors disabled:text-[#B4B0A4] ${tab === id ? "bg-[#13241A] text-white" : "bg-white text-[#13241A]"}`}>
-                <b className="block font-semibold">{n}</b>{l}
-                {((id === "a" && unread && tab !== "a") || (id === "b" && unread2 && tab !== "b")) && <span className="absolute right-2 top-1.5 flex h-[18px] min-w-[18px] animate-pulse items-center justify-center rounded-full bg-[#E0553D] px-1 text-[10.5px] font-semibold text-white">1</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-white shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
-          {screen === "ad" ? (
+        <div role="tablist" aria-label="Canales" className="mb-2 grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] text-[11px]">
+          {[["a", "WhatsApp", "Reserva"], ["b", "Instagram", "Cancela"], ["c", "Llamada", "Reserva por voz"]].map(([id, n, l]) => (
+            <button key={id} role="tab" aria-selected={tab === id} disabled={id === "b" && !ctx.current.res} onClick={() => { setTab(id); if (id === "a") setUnread(false); if (id === "b") setUnread2(false); }}
+              className={`relative px-2 py-1.5 text-left leading-tight transition-colors disabled:text-[#B4B0A4] ${tab === id ? "bg-[#13241A] text-white" : "bg-white text-[#13241A]"}`}>
+              <b className="block font-semibold">{n}</b>{l}
+              {((id === "a" && unread && tab !== "a") || (id === "b" && unread2 && tab !== "b")) && <span className="absolute right-1.5 top-1.5 flex h-[18px] min-w-[18px] animate-pulse items-center justify-center rounded-full bg-[#E0553D] px-1 text-[10.5px] font-semibold text-white">1</span>}
+            </button>
+          ))}
+        </div>
+        <div className={`flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] ${tab === "b" ? "bg-white" : tab === "c" ? "bg-[#13241A]" : "bg-[#F4F1EC]"} shadow-[0_18px_40px_rgba(19,36,26,0.18)]`}>
+          <audio ref={audio} src={ASSET("llamada.mp3")} preload="auto" onTimeUpdate={onCallTime} onEnded={endCall} />
+          {tab === "c" ? (
+            <div className="flex min-h-0 flex-1 flex-col text-white">
+              <div className="shrink-0 px-4 pb-3 pt-5 text-center">
+                <div className="text-[11px] uppercase tracking-[0.14em] text-[#A9B4AD]">{call.state === "idle" ? "Llamada entrante" : call.state === "live" ? `En curso · ${hhmmss(call.t)}` : "Llamada finalizada"}</div>
+                <div className="th-display mt-1 text-[22px] leading-tight">+593 99 ••• 4127</div>
+                <div className="mt-0.5 text-[11.5px] text-[#A9B4AD]">Contesta el asistente de voz, sin una persona</div>
+                <div className="mt-3 flex h-7 items-end justify-center gap-[3px]" aria-hidden="true">
+                  {Array.from({ length: 22 }, (_, i) => {
+                    const line = CALL.find((l) => call.t >= l.t && call.t <= l.end), on = call.state === "live" && line;
+                    return <i key={i} className={`w-[3px] rounded-full ${on ? "demo-wave" : ""}`} style={{ height: on ? "100%" : "12%", background: on && line.who === "c" ? "#F2C9A8" : "#8FE0A0", animationDelay: `${(i % 7) * 0.09}s` }} />;
+                  })}
+                </div>
+              </div>
+              <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-[#0D1711] px-3 py-3">
+                {call.state === "idle" && <li className="m-auto max-w-[220px] text-center text-[12px] leading-snug text-[#A9B4AD]">Un cliente llama para reservar. Al contestar se oye la conversación y se ve cómo trabajan los agentes.</li>}
+                {call.state !== "idle" && CALL.filter((l) => call.state === "done" || call.t >= l.t).map((l, i) => (
+                  <li key={i} className={`flex ${l.who === "c" ? "justify-end" : "justify-start"}`}>
+                    <div className={`msg max-w-[86%] rounded-lg px-2.5 py-1.5 text-[12.5px] leading-snug ${l.who === "c" ? "bg-[#F2C9A8] text-[#0D1711]" : "bg-[#20372A] text-white"}`}>
+                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.1em] opacity-70">{l.who === "c" ? "Cliente" : "Asistente"}</span>{l.text}
+                    </div>
+                  </li>
+                ))}
+                <li ref={endRef} aria-hidden="true" />
+              </ol>
+              <div className="shrink-0 bg-[#0D1711] px-3 pb-3 pt-1">
+                {call.state === "live"
+                  ? <button onClick={endCall} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C8452F] px-3 py-2.5 text-[13px] font-medium text-white"><PhoneOff size={15} /> Colgar</button>
+                  : <button onClick={startCall} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#2F9E55] px-3 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#278748]"><Phone size={15} /> {call.state === "done" ? "Repetir la llamada" : "Contestar con el asistente"}</button>}
+              </div>
+            </div>
+          ) : screen === "ad" ? (
             <div className="flex min-h-0 flex-1 flex-col bg-white">
               <div className="flex shrink-0 items-center justify-between border-b border-[#EEEEEA] px-3 py-2 text-[13px] font-semibold text-[#13241A]"><span>Instagram</span><span className="flex gap-3 text-[#13241A]"><Heart size={17} strokeWidth={1.7} /><Send size={17} strokeWidth={1.7} /></span></div>
               <div className="flex shrink-0 items-center gap-2 px-3 py-2">
@@ -578,32 +650,33 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 <img src={ASSET("anuncio.webp")} alt="Anuncio de Tree House: Esta Navidad nos reunimos en Tree House. Menú de tres tiempos, vino y espumante. 24 de diciembre, almuerzo o cena. Reserva tu mesa." className="h-full w-full object-cover" />
               </div>
               <button onClick={() => { setScreen("chat"); send("Hola, vi su anuncio en Instagram y quiero reservar una mesa"); }} className="flex shrink-0 items-center justify-between bg-[#13241A] px-3 py-2.5 text-left text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">
-                <span className="flex items-center gap-2"><MessageCircle size={15} /> Enviar mensaje</span><ArrowRight size={15} />
+                <span className="flex items-center gap-2"><MessageCircle size={15} /> Reservar por WhatsApp</span><ArrowRight size={15} />
               </button>
               <div className="shrink-0 px-3 py-2">
                 <div className="flex items-center justify-between text-[#13241A]"><span className="flex gap-3"><Heart size={19} strokeWidth={1.7} /><MessageCircle size={19} strokeWidth={1.7} /><Send size={19} strokeWidth={1.7} /></span><Bookmark size={19} strokeWidth={1.7} /></div>
-                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Esta Navidad nos reunimos en Tree House. Reserva tu mesa por mensaje directo.</p>
+                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Esta Navidad nos reunimos en Tree House. Reserva tu mesa por WhatsApp.</p>
               </div>
             </div>
           ) : (<>
-          <div className="flex items-center gap-3 border-b border-[#EEEEEA] bg-white px-4 py-2.5 text-[#13241A]">
-            <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-[#13241A] text-[13px] text-white">TH</span>
+          <div className={`flex items-center gap-3 px-4 ${ig ? "border-b border-[#EEEEEA] bg-white py-2.5 text-[#13241A]" : "bg-[#13241A] py-3 text-white"}`}>
+            <span className={`th-display flex h-9 w-9 items-center justify-center rounded-full text-[13px] ${ig ? "bg-[#13241A] text-white" : "bg-white text-[#13241A]"}`}>TH</span>
             <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-[14px] font-semibold">treehouse.cumbaya</span>
-              <span className="block text-[11.5px] text-[#6C7067]">{(tab === "b" ? typing2 : typing) ? "escribiendo…" : ai ? "Activo ahora · asistente con IA" : "Activo ahora · asistente de reservas"}</span>
+              <span className="block truncate text-[14px] font-semibold">{ig ? "treehouse.cumbaya" : "TreeHouse Cumbayá"}</span>
+              <span className={`block text-[11.5px] ${ig ? "text-[#6C7067]" : "text-[#A9B4AD]"}`}>{(tab === "b" ? typing2 : typing) ? "escribiendo…" : ai ? `${ig ? "Activo ahora" : "en línea"} · asistente con IA` : `${ig ? "Activo ahora" : "en línea"} · asistente de reservas`}</span>
             </span>
-            <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#6C7067] hover:text-[#13241A]"><RotateCcw size={16} /></button>
+            <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className={`rounded p-1.5 ${ig ? "text-[#6C7067] hover:text-[#13241A]" : "text-[#A9B4AD] hover:text-white"}`}><RotateCcw size={16} /></button>
           </div>
           <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
-            <li className="mx-auto px-2.5 py-1 text-center text-[10.5px] text-[#8A8D85]">{tab === "b" ? "Chat de otra clienta: el sistema la reconoce por su cuenta, porque ya reservó por aquí" : `Chat de demostración, con el formato de Instagram${customer > 0 ? ` · cliente ${customer + 1}` : ""}`}</li>
+            <li className={`mx-auto px-2.5 py-1 text-center text-[10.5px] ${ig ? "text-[#8A8D85]" : "rounded bg-white/80 text-[#6C7067]"}`}>{tab === "b" ? "Mensaje directo de Instagram: el sistema reconoce a la clienta por su cuenta" : `Chat de demostración, con el formato de WhatsApp${customer > 0 ? ` · cliente ${customer + 1}` : ""}`}</li>
             {(tab === "b" ? msgs2 : msgs).map((m, i) => (
               <li key={i} className={`flex ${m.who === "u" ? "justify-end" : "justify-start"}`}>
-                <div title={m.at} className={`msg max-w-[84%] rounded-[18px] px-3 py-2 text-[13.5px] leading-snug ${m.who === "u" ? "rounded-br-[5px] bg-[#3797F0] text-white" : "rounded-bl-[5px] bg-[#EFEFEF] text-[#13241A]"}`}>
+                <div title={m.at} className={`msg max-w-[84%] px-3 py-2 text-[13.5px] leading-snug ${ig ? `rounded-[18px] ${m.who === "u" ? "rounded-br-[5px] bg-[#3797F0] text-white" : "rounded-bl-[5px] bg-[#EFEFEF] text-[#13241A]"}` : `rounded-lg shadow-sm ${m.who === "u" ? "rounded-tr-sm bg-[#DDEEDD] text-[#13241A]" : "rounded-tl-sm bg-white text-[#13241A]"}`}`}>
                   {m.text}
+                  {!ig && <span className="ml-2 inline-flex translate-y-0.5 items-center gap-0.5 text-[10px] text-[#8A8D83]">{m.at}{m.who === "u" && <CheckCheck size={12} className="text-[#4F8FB0]" />}</span>}
                 </div>
               </li>
             ))}
-            {(tab === "b" ? typing2 : typing) && <li className="flex justify-start"><div className="flex gap-1 rounded-[18px] rounded-bl-[5px] bg-[#EFEFEF] px-3 py-3">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
+            {(tab === "b" ? typing2 : typing) && <li className="flex justify-start"><div className={`flex gap-1 px-3 py-3 ${ig ? "rounded-[18px] rounded-bl-[5px] bg-[#EFEFEF]" : "rounded-lg rounded-tl-sm bg-white shadow-sm"}`}>{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
             <li ref={endRef} aria-hidden="true" />
           </ol>
           {chips.length > 0 && (
@@ -611,14 +684,14 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
               {chips.map((c) => <button key={c} onClick={() => send(c)} className="rounded-full border border-[#13241A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#13241A] transition-colors hover:bg-[#13241A] hover:text-white">{c}</button>)}
             </div>
           )}
-          <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className="flex items-center gap-2 bg-white px-3 pb-3">
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Enviar mensaje…" aria-label="Mensaje"
+          <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className={`flex items-center gap-2 px-3 pb-3 ${ig ? "bg-white" : "bg-[#F4F1EC]"}`}>
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={ig ? "Enviar mensaje…" : "Escribe un mensaje"} aria-label="Mensaje"
               className="min-w-0 flex-1 rounded-full border border-[#DBDBDB] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
             <button type="submit" aria-label="Enviar" disabled={!draft.trim() || (tab === "b" ? typing2 : typing)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
           </>)}
         </div>
-        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{screen === "ad" ? "Anuncio de ejemplo: al tocarlo, el cliente pasa al chat." : ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
+        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{tab === "c" ? "Llamada grabada con voces sintéticas. El agente de voz en vivo está en la pestaña Agente." : screen === "ad" ? "Anuncio de ejemplo: al tocarlo, el cliente pasa al chat." : ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
       </div>
 
       {/* Lo que hacen los agentes */}
@@ -630,7 +703,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h2 className="th-display text-[17px] leading-none text-[#13241A]">Cámara del salón</h2>
             <ul className="flex gap-3 text-[11px] text-[#565A52]">
-              {(atHour ? [["#E0A98C", "Reservada"], ["#8FE0A0", `Libre a las ${view.time}`]] : [["#E0A98C", "Ocupada"], ["#8FE0A0", "Libre ahora"]]).map(([c, l]) => (
+              {(atHour ? [["#E0A98C", "Reservada"], ["#8FE0A0", view.time ? `Libre a las ${view.time}` : "Libre esta noche"]] : [["#E0A98C", "Ocupada"], ["#8FE0A0", "Libre ahora"]]).map(([c, l]) => (
                 <li key={l} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: c }} />{l}</li>
               ))}
             </ul>
@@ -1015,9 +1088,9 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
               <tbody>
                 {[
                   ["La factura se digita a mano", "Se llena sola al cerrar la cuenta"],
-                  ["Se piden otra vez los datos del cliente", "Vienen de la reserva por chat"],
+                  ["Se piden otra vez los datos del cliente", "Vienen de la reserva por WhatsApp"],
                   ["El licor se descuenta al cierre", "Se descuenta al facturar"],
-                  ["El cliente espera la factura impresa", "Le llega por chat y correo"],
+                  ["El cliente espera la factura impresa", "Le llega por WhatsApp y correo"],
                   ["Caja y facturas se cuadran a mano", "Cierre cuadrado y alerta si el SRI rechaza"],
                 ].map(([was, now]) => (
                   <tr key={was} className="border-t border-[#EEEEEA] align-top">
@@ -1040,7 +1113,7 @@ const CardTitle = ({ children }) => <h2 className="th-display text-[22px] text-[
 const Label = ({ children }) => <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">{children}</div>;
 
 const SCENES = [
-  { id: "reserva", n: 1, label: "Reserva por Instagram", hint: "El cliente escribe y el asistente reserva" },
+  { id: "reserva", n: 1, label: "Reservas por chat y llamada", hint: "WhatsApp, Instagram y teléfono, sin una persona" },
   { id: "barra", n: 2, label: "Barra e inventario", hint: "La cámara cuenta el licor en tiempo real" },
   { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "El agente factura en el ERP, sin digitar" },
 ];
@@ -1070,6 +1143,8 @@ export default function DemoView({ onReservation }) {
         .demo-hit { animation: demo-hit .35s linear infinite; }
         @keyframes demo-lights { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
         .demo-lights { animation: demo-lights 1.8s ease-in-out infinite; }
+        @keyframes demo-wave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+        .demo-wave { animation: demo-wave .6s ease-in-out infinite; transform-origin: bottom; }
       `}</style>
       <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 xl:h-full xl:min-h-[560px]`}>
         <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">

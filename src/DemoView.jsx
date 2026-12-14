@@ -430,10 +430,10 @@ function ReservaScene({ reservations, onBook, next }) {
   );
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[310px_minmax(0,1.3fr)_minmax(0,0.9fr)]">
       {/* Teléfono */}
-      <div className="mx-auto w-full max-w-[380px]">
-        <div className="flex h-[640px] flex-col overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
+      <div className="mx-auto flex w-full max-w-[380px] flex-col xl:min-h-0">
+        <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
           <div className="flex items-center gap-3 bg-[#13241A] px-4 py-3 text-white">
             <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
             <span className="min-w-0 flex-1 leading-tight">
@@ -469,81 +469,56 @@ function ReservaScene({ reservations, onBook, next }) {
             <button type="submit" aria-label="Enviar" disabled={!draft.trim() || typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
         </div>
-        <p className="mt-3 text-center text-[12px] text-[#6C7067]">{ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
+        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
       </div>
 
-      {/* Lo que hace el sistema */}
-      <div className="flex min-w-0 flex-col gap-4">
-        <AgentDesk run={agentRun} views={{ cam: salonCam }} onMark={(m) => marks.current?.(m)} idle="En espera. Los agentes empiezan a trabajar cuando el cliente envía un mensaje." />
-        <Card>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>Lo que ve el asistente</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">La distribución de mesas cambia en el día. La cámara la lee y el asistente la cruza con las reservas antes de ofrecer una mesa.</p>
-            </div>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#565A52]">
-              {(atHour ? [["#E0A98C", `Reservada a las ${view.time}`], ["#8FE0A0", `Libre a las ${view.time}`]] : [["#E0A98C", "Ocupada ahora"], ["#8FE0A0", "Libre ahora"]]).map(([c, l]) => (
+      {/* Lo que hacen los agentes */}
+      <AgentDesk fill run={agentRun} views={{ cam: salonCam }} onMark={(m) => marks.current?.(m)} idle="En espera. Los agentes empiezan a trabajar cuando el cliente envía un mensaje." />
+
+      {/* Cámara y sistema de reservas */}
+      <div className="flex min-w-0 flex-col gap-4 xl:h-full xl:min-h-0">
+        <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Cámara del salón</h2>
+            <ul className="flex gap-3 text-[11px] text-[#565A52]">
+              {(atHour ? [["#E0A98C", "Reservada"], ["#8FE0A0", `Libre a las ${view.time}`]] : [["#E0A98C", "Ocupada"], ["#8FE0A0", "Libre ahora"]]).map(([c, l]) => (
                 <li key={l} className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm border-2" style={{ borderColor: c }} />{l}</li>
               ))}
             </ul>
           </div>
-          <div className="mt-4 grid gap-4 xl:grid-cols-[1.5fr_1fr]">
-            {salonCam}
-            <div className="flex flex-col gap-4">
-              <div>
-                <Label>{atHour ? `Mesas libres a las ${view.time}` : "Mesas libres ahora"}</Label>
-                <ul className="flex flex-col gap-2 text-[12.5px]">
-                  {zones.map(({ z, total, free }) => (
-                    <li key={z} className="grid grid-cols-[76px_1fr_auto] items-center gap-3">
-                      <span>{z}</span>
-                      <span className="h-1.5 rounded bg-[#EEEEEA]"><span className="block h-1.5 rounded bg-[#C99672] transition-[width] duration-500" style={{ width: `${((total - free) / total) * 100}%` }} /></span>
-                      <span className={free ? "font-semibold text-[#2F6B42]" : "text-[#9C5F43]"}>{free ? `${free} libre${free > 1 ? "s" : ""}` : "llena"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div>
-                <Label>Qué revisó para responder</Label>
-                <ol className="flex flex-col gap-1.5 text-[12.5px]">
-                  {CHECK_STEPS.map((s, i) => {
-                    const done = view.checkStep > i, doing = view.checkStep === i;
-                    return (
-                      <li key={s} className={`flex items-center gap-2 ${done ? "text-[#13241A]" : doing ? "text-[#9C5F43]" : "text-[#B4B0A4]"}`}>
-                        <span className={`flex h-4 w-4 items-center justify-center rounded-full border text-[9px] ${done ? "border-[#13241A] bg-[#13241A] text-white" : "border-current"}`}>{done ? <Check size={10} /> : i + 1}</span>
-                        {s}{doing ? "…" : ""}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-              <p className="border-t border-[#EEEEEA] pt-3 text-[12px] leading-relaxed text-[#5C6059]">Hoy la cámara detecta <b className="font-semibold text-[#13241A]">dos mesas largas armadas</b> (S3 y T4, con mesas unidas), distinto al plano del mediodía. Sin la cámara, el sistema ofrecería mesas que ya no existen.</p>
-            </div>
-          </div>
-        </Card>
+          {salonCam}
+          <ul className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+            {zones.map(({ z, free }) => (
+              <li key={z} className={`rounded-full border px-2 py-0.5 ${free ? "border-[#BFE0C6] bg-[#EEF6EF] text-[#2F6B42]" : "border-[#EBD3C5] bg-[#FBF3EE] text-[#9C5F43]"}`}>{z}: <b className="font-semibold">{free ? `${free} libre${free > 1 ? "s" : ""}` : "llena"}</b></li>
+            ))}
+          </ul>
+        </section>
 
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle>Reservas en el sistema</CardTitle>
-            {reservations.length > 0 && <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: barra e inventario <ArrowRight size={14} /></button>}
+        <section className="flex min-h-[200px] flex-col rounded-lg border border-[#E4E4E0] bg-white p-3 xl:min-h-0 xl:flex-1">
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Reservas en el sistema</h2>
+            {reservations.length > 0 && <button onClick={next} className="flex items-center gap-1.5 rounded-[3px] bg-[#13241A] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: barra <ArrowRight size={13} /></button>}
           </div>
-          <table className="mt-3 w-full text-[12.5px]">
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.time}${r.table}`} className={`border-t border-[#EEEEEA] first:border-0 ${r.fresh ? "bg-[#EEF6EF]" : ""}`}>
-                  <td className="w-[58px] py-2 pl-2 font-semibold text-[#13241A]">{r.time}</td>
-                  <td className="py-2">{r.name}{r.fresh && <span className="ml-2 inline-flex items-center gap-1 rounded-[3px] bg-[#13241A] px-1.5 py-0.5 text-[10.5px] font-medium text-white"><MessageCircle size={10} /> Nueva · por chat</span>}</td>
-                  <td className="w-[64px] py-2 text-right text-[#6A6F6A]">{r.pax} pers.</td>
-                  <td className="w-[64px] py-2 pr-2 text-right text-[#6A6F6A]">Mesa {r.table}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {reservations.length > 0 && <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] text-[#5C6059]">{reservations.length > 1 ? `Las ${reservations.length} reservas también aparecen` : `La reserva ${reservations[0].id} también aparece`} en la pestaña Salón. Nadie del equipo tuvo que contestar.</p>}
-        </Card>
+          <div className="th-scroll mt-2 min-h-0 flex-1 overflow-y-auto">
+            <table className="w-full text-[12px]">
+              <tbody>
+                {[...rows].sort((a, b) => Number(Boolean(b.fresh)) - Number(Boolean(a.fresh))).map((r) => (
+                  <tr key={`${r.time}${r.table}`} className={`border-t border-[#EEEEEA] first:border-0 ${r.fresh ? "bg-[#EEF6EF]" : ""}`}>
+                    <td className="w-[46px] py-1.5 pl-2 font-semibold text-[#13241A]">{r.time}</td>
+                    <td className="py-1.5">{r.name}{r.fresh && <span className="ml-1.5 inline-flex items-center gap-1 rounded-[3px] bg-[#13241A] px-1.5 py-0.5 text-[10px] font-medium text-white"><MessageCircle size={9} /> Nueva</span>}</td>
+                    <td className="w-[50px] py-1.5 text-right text-[#6A6F6A]">{r.pax} p.</td>
+                    <td className="w-[40px] py-1.5 pr-2 text-right text-[#6A6F6A]">{r.table}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   );
 }
+
 
 /* ───────────── Escena 2 · barra ───────────── */
 const BOTTLE_ML = 750;
@@ -905,13 +880,13 @@ export default function DemoView({ onReservation }) {
         @keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143,224,160,.7); } 50% { box-shadow: 0 0 0 7px rgba(143,224,160,0); } }
         .demo-pulse { animation: demo-pulse 1.4s ease-out infinite; }
       `}</style>
-      <div className="mx-auto flex max-w-[1320px] flex-col gap-5 p-5">
+      <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 ${scene === "reserva" ? "xl:h-full xl:min-h-[560px]" : ""}`}>
         <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">
           {SCENES.map((s) => {
             const on = s.id === scene;
             return (
               <button key={s.id} onClick={() => setScene(s.id)} aria-current={on ? "step" : undefined}
-                className={`flex items-center gap-3 px-4 py-3 text-left transition-colors ${on ? "bg-[#13241A] text-white" : "bg-white text-[#13241A] hover:bg-[#F1F4F1]"}`}>
+                className={`flex items-center gap-3 px-4 py-2 text-left transition-colors ${on ? "bg-[#13241A] text-white" : "bg-white text-[#13241A] hover:bg-[#F1F4F1]"}`}>
                 <span className={`th-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[15px] ${on ? "border-white/60" : "border-[#D9D9D4]"}`}>{s.n}</span>
                 <span className="min-w-0"><span className="block text-[14px] font-medium">{s.label}</span><span className={`block truncate text-[11.5px] ${on ? "text-[#A9B4AD]" : "text-[#6C7067]"}`}>{s.hint}</span></span>
               </button>
@@ -919,7 +894,7 @@ export default function DemoView({ onReservation }) {
           })}
         </nav>
         {/* La escena 1 queda montada para no perder el chat al cambiar de escena */}
-        <div className={scene === "reserva" ? "" : "hidden"}><ReservaScene reservations={reservations} onBook={book} next={() => setScene("barra")} /></div>
+        <div className={scene === "reserva" ? "xl:min-h-0 xl:flex-1" : "hidden"}><ReservaScene reservations={reservations} onBook={book} next={() => setScene("barra")} /></div>
         {scene === "barra" && <BarScene stock={stock} setStock={setStock} log={log} addLog={addLog} next={() => setScene("ventas")} />}
         {scene === "ventas" && <SalesScene reservation={reservation} setStock={setStock} addLog={addLog} invoice={invoice} setInvoice={setInvoice} />}
       </div>

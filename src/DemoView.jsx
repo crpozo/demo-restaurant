@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
-import { API_BASE } from "./voice/agentConfig.js";
-import { ArrowRight, Bookmark, Camera, Phone, PhoneOff, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { API_BASE, buildDemoSession } from "./voice/agentConfig.js";
+import { useVoiceAgent } from "./voice/useVoiceAgent.js";
+import { ArrowRight, Bookmark, Camera, Mic, Phone, PhoneOff, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
    1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
@@ -13,6 +14,20 @@ const usd = (n) => new Intl.NumberFormat("es-EC", { style: "currency", currency:
 const usd0 = (n) => new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 const ml = (n) => `${new Intl.NumberFormat("es-EC").format(Math.round(n))} ml`;
 const hhmm = (d = new Date()) => d.toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit", hour12: false });
+// Campanita de notificación (dos notas), generada en el navegador: no necesita archivo de audio.
+let dingCtx = null;
+function ding() {
+  try {
+    dingCtx = dingCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ac = dingCtx; ac.resume?.();
+    [[1318.5, 0], [1760, 0.13]].forEach(([f, at]) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.75);
+    });
+  } catch { /* sin audio: la notificación igual se ve */ }
+}
 const ASSET = (f) => `${import.meta.env.BASE_URL}demo/${f}`;
 
 /* ───────────── Video de cámara con marcos que siguen la toma ───────────── */
@@ -339,7 +354,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
       if (m === 2) {
         c.phase = "done"; say(typeof text === "function" ? text(r) : text); sync({ checkStep: 3 });
         // Poco después, otro cliente escribe por su cuenta para cancelar: llega como notificación al chat 2.
-        if (!c.cancelAsked && !ctx.current.cancelSent) later(() => { if (ctx.current.cancelAsked) return; send2Ref.current("Hola, tengo que cancelar mi reserva de hoy"); setUnread2(true); }, 2200);
+        if (!c.cancelAsked && !ctx.current.cancelSent) later(() => { if (ctx.current.cancelAsked) return; send2Ref.current("Hola, tengo que cancelar mi reserva de hoy"); setUnread2(true); ding(); }, 2200);
       }
     };
     setAgentRun(bookRun(r));
@@ -357,6 +372,43 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   };
 
   // Después de reservar: una mesa de la terraza cancela y el asistente le escribe al cliente por su cuenta.
+  // Llamada real: la persona habla por el micrófono y el agente de voz reserva con las mismas mesas y cámara de la demo.
+  const [voiceOk, setVoiceOk] = useState(false);
+  const [recorded, setRecorded] = useState(false); // ver la llamada grabada en vez de la real
+  const voicePick = useRef(null);
+  const onVoiceTool = (name, args) => {
+    const pax = Number(args.personas) || 2, time = args.hora || "20:00";
+    const pref = { Escenario: "escenario", Ventana: "ventana", "Balcón": "balcon", Terraza: "terraza", "Salón": "salon" }[args.zona];
+    if (pax > 6) return { disponible: false, motivo: "Las mesas libres hoy son para máximo seis personas. El equipo de eventos le escribirá por WhatsApp." };
+    if (name === "consultar_disponibilidad") {
+      const pick = pickTable(pref, pax, time, taken);
+      voicePick.current = pick ? { id: pick.id, pax } : null;
+      setView((v) => ({ ...v, time, pax, checkStep: 0 }));
+      marks.current = (m) => { if (m >= 1 && m <= 3) setView((v) => ({ ...v, checkStep: m })); };
+      setAgentRun(checkRun({ pax, time, day: "hoy", zone: pref }, pick, taken));
+      if (!pick) return { disponible: false, motivo: "No queda una mesa libre para ese grupo a esa hora." };
+      const other = /Sin embargo/.test(pick.lead);
+      return { disponible: true, mesa: pick.id, ubicacion: pick.where, hora: time, personas: pax, ...(other ? { aviso: `${args.zona} ya está completa a esa hora: ofrezca esta mesa como alternativa.` } : {}) };
+    }
+    if (name === "crear_reserva") {
+      const prev = voicePick.current;
+      const id = prev && !taken.includes(prev.id) && pax <= (FREE.find((f) => f.id === prev.id)?.seats || 0) ? prev.id : pickTable(pref, pax, time, taken)?.id;
+      const tb = TABLES.find((x) => x.id === id);
+      if (!tb) return { error: "Ya no queda una mesa libre para ese grupo." };
+      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: "Hoy", time, name: args.nombre || "Cliente", pax, space: tb.zone, table: tb.id, live: true, channel: "Llamada atendida por el asistente" };
+      voicePick.current = null;
+      onBook(r); // queda guardada aunque la animación de los agentes se corte al colgar
+      marks.current = null;
+      setAgentRun(bookRun(r));
+      return { reserva_id: r.id, mesa: tb.id, ubicacion: FREE.find((f) => f.id === tb.id)?.where, hora: time, confirmacion_whatsapp: "enviada", siguiente_paso: "Despídase confirmando la mesa y la hora, y termine con: que tenga un lindo día." };
+    }
+    return { error: `Herramienta desconocida: ${name}` };
+  };
+  const voice = useVoiceAgent({ onToolCall: onVoiceTool, session: buildDemoSession });
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [voice.messages.length, voice.partial]);
+  const vLive = voice.status === "live", vBusy = voice.status === "connecting";
+  const liveCall = voiceOk && !recorded;
+  const dial = () => { audio.current?.pause(); marks.current = null; setAgentRun(null); voice.start(); };
   const startCall = () => {
     const a = audio.current; if (!a) return;
     callFired.current = {}; a.currentTime = 0; setCall({ state: "live", t: 0 });
@@ -403,7 +455,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
       if (m === 1) { setTyping2(false); setMsgs2((l) => [...l, { who: "b", text: `Lamentamos que no pueda acompañarnos, ${old.name.split(" ")[0]}. Veo su reserva de hoy a las ${old.time}, mesa ${t.id} de la terraza: queda cancelada sin costo. Cuando guste, con gusto le agendamos otra fecha. ¡Que tenga un lindo día!`, at: hhmm() }]); }
       if (m === 4) {
         c.phase = "swap"; say(`Buenas noticias, ${r.name.split(" ")[0]}. Se acaba de liberar la mesa ${t.id} en la terraza: esa reserva canceló y la cámara confirma que la mesa ya está vacía. ¿Desea que cambie su reserva a la terraza o prefiere mantener la mesa ${r.table}?`); sync();
-        setUnread(true); later(() => { setTab("a"); setUnread(false); }, 1600);
+        setUnread(true); ding(); later(() => { setTab("a"); setUnread(false); }, 1600);
       }
     };
     setAgentRun(cancelRun(r, t, old));
@@ -427,7 +479,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const [ai, setAi] = useState(false);
   const history = useRef([]);
   useEffect(() => {
-    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => setAi(Boolean(h.chatConfigured))).catch(() => {});
+    fetch(`${API_BASE}/api/health`).then((r) => r.json()).then((h) => { setAi(Boolean(h.chatConfigured)); setVoiceOk(Boolean(h.voiceConfigured)); }).catch(() => {});
   }, []);
   const askAi = async (text) => {
     const c = ctx.current, turn = (c.turn = (c.turn || 0) + 1);
@@ -523,7 +575,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     setMsgs([]); setTyping(false); setDraft(""); setMsgs2([]); setTyping2(false); setTab("a"); setUnread(false); setUnread2(false);
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
-  const reset = () => { audio.current?.pause(); setCall({ state: "idle", t: 0 }); setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
+  const reset = () => { audio.current?.pause(); voice.stop(); setCall({ state: "idle", t: 0 }); setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
@@ -609,7 +661,40 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
         </div>
         <div className={`flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] ${tab === "b" ? "bg-white" : tab === "c" ? "bg-[#13241A]" : "bg-[#F4F1EC]"} shadow-[0_18px_40px_rgba(19,36,26,0.18)]`}>
           <audio ref={audio} src={ASSET("llamada.mp3")} preload="auto" onTimeUpdate={onCallTime} onEnded={endCall} />
-          {tab === "c" ? (
+          {tab === "c" && liveCall ? (
+            <div className="flex min-h-0 flex-1 flex-col text-white">
+              <div className="shrink-0 px-4 pb-3 pt-5 text-center">
+                <div aria-live="polite" className="text-[11px] uppercase tracking-[0.14em] text-[#A9B4AD]">{vBusy ? "Llamando…" : vLive ? (voice.agentSpeaking ? "En curso · habla el asistente" : "En curso · le escucha") : voice.messages.length ? "Llamada finalizada" : "Llamada real"}</div>
+                <div className="th-display mt-1 text-[22px] leading-tight">TreeHouse Cumbayá</div>
+                <div className="mt-0.5 text-[11.5px] text-[#A9B4AD]">Contesta el asistente de voz, sin una persona</div>
+                <div className="mt-3 flex h-7 items-end justify-center gap-[3px]" aria-hidden="true">
+                  {Array.from({ length: 22 }, (_, i) => {
+                    const on = vLive && (voice.agentSpeaking || voice.partial);
+                    return <i key={i} className={`w-[3px] rounded-full ${on ? "demo-wave" : ""}`} style={{ height: on ? "100%" : "12%", background: on && !voice.agentSpeaking ? "#F2C9A8" : "#8FE0A0", animationDelay: `${(i % 7) * 0.09}s` }} />;
+                  })}
+                </div>
+              </div>
+              <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-[#0D1711] px-3 py-3">
+                {!voice.messages.length && !voice.partial && <li className="m-auto max-w-[230px] text-center text-[12px] leading-snug text-[#A9B4AD]">Llame y hable por el micrófono. Por ejemplo: <span className="text-white">"Quiero una mesa para cuatro a las ocho y media, junto a la ventana"</span>. El asistente revisa la cámara y le reserva.</li>}
+                {voice.messages.filter((m) => m.who !== "s").map((m, i) => (
+                  <li key={i} className={`flex ${m.who === "c" ? "justify-end" : "justify-start"}`}>
+                    <div className={`msg max-w-[86%] rounded-lg px-2.5 py-1.5 text-[12.5px] leading-snug ${m.who === "c" ? "bg-[#F2C9A8] text-[#0D1711]" : "bg-[#20372A] text-white"}`}>
+                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.1em] opacity-70">{m.who === "c" ? "Usted" : "Asistente"}</span>{m.text}
+                    </div>
+                  </li>
+                ))}
+                {voice.partial && <li className="flex justify-end"><div className="max-w-[86%] rounded-lg border border-dashed border-[#F2C9A8]/60 px-2.5 py-1.5 text-[12.5px] leading-snug text-[#F2C9A8]">{voice.partial}</div></li>}
+                <li ref={endRef} aria-hidden="true" />
+              </ol>
+              <div className="shrink-0 bg-[#0D1711] px-3 pb-3 pt-1">
+                {voice.error && <p role="alert" className="mb-2 rounded bg-[#3A2018] px-2.5 py-1.5 text-[11.5px] leading-snug text-[#F2C9A8]">{voice.error}</p>}
+                {vLive || vBusy
+                  ? <button onClick={voice.stop} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C8452F] px-3 py-2.5 text-[13px] font-medium text-white"><PhoneOff size={15} /> Colgar</button>
+                  : <button onClick={dial} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#2F9E55] px-3 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#278748]"><Mic size={15} /> {voice.messages.length ? "Llamar de nuevo" : "Llamar y hablar"}</button>}
+                {!vLive && !vBusy && <button onClick={() => setRecorded(true)} className="mt-2 w-full text-center text-[11.5px] text-[#A9B4AD] underline-offset-2 hover:underline">Oír una llamada grabada</button>}
+              </div>
+            </div>
+          ) : tab === "c" ? (
             <div className="flex min-h-0 flex-1 flex-col text-white">
               <div className="shrink-0 px-4 pb-3 pt-5 text-center">
                 <div className="text-[11px] uppercase tracking-[0.14em] text-[#A9B4AD]">{call.state === "idle" ? "Llamada entrante" : call.state === "live" ? `En curso · ${hhmmss(call.t)}` : "Llamada finalizada"}</div>
@@ -637,6 +722,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 {call.state === "live"
                   ? <button onClick={endCall} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C8452F] px-3 py-2.5 text-[13px] font-medium text-white"><PhoneOff size={15} /> Colgar</button>
                   : <button onClick={startCall} className="flex w-full items-center justify-center gap-2 rounded-full bg-[#2F9E55] px-3 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#278748]"><Phone size={15} /> {call.state === "done" ? "Repetir la llamada" : "Contestar con el asistente"}</button>}
+                {voiceOk && call.state !== "live" && <button onClick={() => setRecorded(false)} className="mt-2 w-full text-center text-[11.5px] text-[#A9B4AD] underline-offset-2 hover:underline">Volver a la llamada real</button>}
               </div>
             </div>
           ) : screen === "ad" ? (
@@ -691,7 +777,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
           </form>
           </>)}
         </div>
-        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{tab === "c" ? "Llamada grabada con voces sintéticas. El agente de voz en vivo está en la pestaña Agente." : screen === "ad" ? "Anuncio de ejemplo: al tocarlo, el cliente pasa al chat." : ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
+        <p className="mt-2 shrink-0 text-center text-[11.5px] text-[#6C7067]">{tab === "c" ? (liveCall ? "Llamada real: usted habla por el micrófono y el asistente reserva." : "Llamada grabada con voces sintéticas.") : screen === "ad" ? "Anuncio de ejemplo: al tocarlo, el cliente pasa al chat." : ai ? "Responde un modelo de IA: escribe lo que quieras." : "Respuestas guiadas: el modelo de IA no está conectado."}</p>
       </div>
 
       {/* Lo que hacen los agentes */}

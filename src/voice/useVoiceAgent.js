@@ -26,7 +26,7 @@ function base64ToFloat32(b64) {
  * @param {{ onToolCall: (name: string, args: object) => object | Promise<object> }} options
  * onToolCall devuelve el resultado de la herramienta; se envía al agente como JSON.
  */
-export function useVoiceAgent({ onToolCall }) {
+export function useVoiceAgent({ onToolCall, session }) {
   const [status, setStatus] = useState("idle"); // idle | connecting | live | error
   const [error, setError] = useState(null);
   const [messages, setMessages] = useState([]); // { who: "a" | "c" | "s", text }
@@ -36,6 +36,8 @@ export function useVoiceAgent({ onToolCall }) {
   const r = useRef({ ws: null, ctx: null, out: null, stream: null, worklet: null, ready: false, nextTime: 0, sources: new Set(), pendingResults: [] });
   const toolRef = useRef(onToolCall);
   toolRef.current = onToolCall;
+  const sessionRef = useRef(session); // permite otra configuración del agente (la pestaña Demo usa la suya)
+  sessionRef.current = session;
 
   const push = useCallback((who, text) => setMessages((m) => [...m, { who, text }]), []);
 
@@ -144,7 +146,7 @@ export function useVoiceAgent({ onToolCall }) {
       url.searchParams.set("token", body.token);
       const ws = new WebSocket(url);
       s.ws = ws;
-      ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session.update", session: buildSession() })));
+      ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "session.update", session: (sessionRef.current || buildSession)() })));
       ws.addEventListener("message", (ev) => { try { handle(JSON.parse(ev.data)); } catch { /* frame no JSON */ } });
       ws.addEventListener("error", () => fail("No se pudo abrir la conexión con AssemblyAI."));
       ws.addEventListener("close", (ev) => {

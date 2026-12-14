@@ -3,9 +3,11 @@ import { API_BASE, SAMPLE_RATE, VOICE_WS_URL, buildSession } from "./agentConfig
 
 // Conecta el micrófono del navegador con la Voice Agent API de AssemblyAI.
 // Protocolo: session.update → session.ready → input.audio (PCM16 base64) ⇄ reply.audio, transcript.*, tool.call.
-// Fluidez: el audio del agente se reproduce en un contexto a 24 kHz (sin remuestrear cada bloque, que causa chasquidos)
-// y con un colchón corto contra los saltos de red. Solo se corta cuando el servidor confirma una interrupción.
-const JITTER_BUFFER = 0.12; // segundos de audio que se acumulan antes de empezar a sonar
+// Fluidez: el audio del agente llega en bloques de 10 ms en tiempo real. Se reproduce desde una cola en un AudioWorklet
+// (fuera del hilo principal, que en la Demo está ocupado con video y animaciones) y con un colchón contra los saltos.
+// Mientras el agente habla, el micrófono envía silencio: así el eco de los parlantes no lo interrumpe ni lo corta.
+const JITTER_BUFFER = 0.3; // segundos de audio que se acumulan antes de empezar a sonar
+const MIC_TAIL_MS = 350; // el micrófono vuelve un instante después de que el agente termina de hablar
 
 function bytesToBase64(bytes) {
   let binary = "";
@@ -33,7 +35,7 @@ export function useVoiceAgent({ onToolCall, session }) {
   const [partial, setPartial] = useState("");
   const [agentSpeaking, setAgentSpeaking] = useState(false);
 
-  const r = useRef({ ws: null, ctx: null, out: null, stream: null, worklet: null, ready: false, nextTime: 0, sources: new Set(), pendingResults: [] });
+  const r = useRef({ ws: null, ctx: null, out: null, player: null, stream: null, worklet: null, ready: false, speaking: false, quietAt: 0, pendingResults: [] });
   const toolRef = useRef(onToolCall);
   toolRef.current = onToolCall;
   const sessionRef = useRef(session); // permite otra configuración del agente (la pestaña Demo usa la suya)
@@ -43,9 +45,8 @@ export function useVoiceAgent({ onToolCall, session }) {
 
   const stopPlayback = useCallback(() => {
     const s = r.current;
-    s.sources.forEach((src) => { try { src.stop(); } catch { /* ya terminó */ } });
-    s.sources.clear();
-    s.nextTime = 0;
+    s.player?.port.postMessage("clear");
+    s.speaking = false; s.quietAt = performance.now();
     setAgentSpeaking(false);
   }, []);
 
@@ -54,12 +55,11 @@ export function useVoiceAgent({ onToolCall, session }) {
     s.ready = false;
     if (s.worklet) s.worklet.port.onmessage = null;
     s.stream?.getTracks().forEach((t) => t.stop());
-    s.sources.forEach((src) => { try { src.stop(); } catch { /* noop */ } });
-    s.sources.clear();
     s.ctx?.close().catch(() => {});
     s.out?.close().catch(() => {});
     if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
-    Object.assign(s, { ws: null, ctx: null, out: null, nextTime: 0, stream: null, worklet: null, pendingResults: [] });
+    if (s.player) s.player.port.onmessage = null;
+    Object.assign(s, { ws: null, ctx: null, out: null, player: null, speaking: false, stream: null, worklet: null, pendingResults: [] });
     setPartial("");
     setAgentSpeaking(false);
   }, []);
@@ -68,21 +68,11 @@ export function useVoiceAgent({ onToolCall, session }) {
 
   const play = useCallback((b64) => {
     const s = r.current;
-    if (!s.out) return;
+    if (!s.player) return;
     const floats = base64ToFloat32(b64);
     if (!floats.length) return;
-    const buf = s.out.createBuffer(1, floats.length, SAMPLE_RATE);
-    buf.getChannelData(0).set(floats);
-    const src = s.out.createBufferSource();
-    src.buffer = buf;
-    src.connect(s.out.destination);
-    // Si la cola se vació (inicio de respuesta o salto de red), deja un colchón antes de seguir.
-    if (s.nextTime < s.out.currentTime + 0.01) s.nextTime = s.out.currentTime + JITTER_BUFFER;
-    src.start(s.nextTime);
-    s.nextTime += buf.duration;
-    s.sources.add(src);
-    src.onended = () => { s.sources.delete(src); if (!s.sources.size) setAgentSpeaking(false); };
-    setAgentSpeaking(true);
+    if (!s.speaking) { s.speaking = true; setAgentSpeaking(true); } // desde ya, para silenciar el micrófono antes de que suene
+    s.player.port.postMessage(floats, [floats.buffer]);
   }, []);
 
   const handle = useCallback(async (msg) => {
@@ -129,8 +119,12 @@ export function useVoiceAgent({ onToolCall, session }) {
       try { s.out = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" }); } catch { s.out = new AudioContext(); }
       await s.out.resume();
       await s.ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-capture.js`);
+      await s.out.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-playback.js`);
+      s.player = new AudioWorkletNode(s.out, "pcm-playback", { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { sourceRate: SAMPLE_RATE, buffer: JITTER_BUFFER } });
+      s.player.port.onmessage = (e) => { if (e.data === "idle") { s.speaking = false; s.quietAt = performance.now(); setAgentSpeaking(false); } };
+      s.player.connect(s.out.destination);
       try {
-        s.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
+        s.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       } catch {
         throw new Error("No hay acceso al micrófono. Permítelo en el navegador y vuelve a intentar.");
       }
@@ -138,7 +132,9 @@ export function useVoiceAgent({ onToolCall, session }) {
       s.worklet = new AudioWorkletNode(s.ctx, "pcm-capture", { processorOptions: { inputRate: s.ctx.sampleRate, targetRate: SAMPLE_RATE } });
       s.worklet.port.onmessage = (e) => {
         if (!s.ready || s.ws?.readyState !== WebSocket.OPEN) return;
-        s.ws.send(JSON.stringify({ type: "input.audio", audio: bytesToBase64(new Uint8Array(e.data)) }));
+        const bytes = new Uint8Array(e.data);
+        if (s.speaking || performance.now() - s.quietAt < MIC_TAIL_MS) bytes.fill(0); // silencio mientras habla el agente
+        s.ws.send(JSON.stringify({ type: "input.audio", audio: bytesToBase64(bytes) }));
       };
       source.connect(s.worklet); // solo captura: el micrófono no va a los parlantes
 

@@ -377,7 +377,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const [recorded, setRecorded] = useState(false); // ver la llamada grabada en vez de la real
   const voicePick = useRef(null);
   const onVoiceTool = (name, args) => {
-    const pax = Number(args.personas) || 2, time = args.hora || "20:00";
+    const pax = Number(args.personas) || 2, time = args.hora || "20:00", day = String(args.fecha || "hoy").toLowerCase();
     const pref = { Escenario: "escenario", Ventana: "ventana", "Balcón": "balcon", Terraza: "terraza", "Salón": "salon" }[args.zona];
     if (pax > 6) return { disponible: false, motivo: "Las mesas libres hoy son para máximo seis personas. El equipo de eventos le escribirá por WhatsApp." };
     if (name === "consultar_disponibilidad") {
@@ -385,22 +385,22 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
       voicePick.current = pick ? { id: pick.id, pax } : null;
       setView((v) => ({ ...v, time, pax, checkStep: 0 }));
       marks.current = (m) => { if (m >= 1 && m <= 3) setView((v) => ({ ...v, checkStep: m })); };
-      setAgentRun(checkRun({ pax, time, day: "hoy", zone: pref }, pick, taken));
+      setAgentRun(checkRun({ pax, time, day, zone: pref }, pick, taken));
       if (!pick) return { disponible: false, motivo: "No queda una mesa libre para ese grupo a esa hora." };
       const other = /Sin embargo/.test(pick.lead);
-      return { disponible: true, mesa: pick.id, ubicacion: pick.where, hora: time, personas: pax, ...(other ? { aviso: `${args.zona} ya está completa a esa hora: ofrezca esta mesa como alternativa.` } : {}) };
+      return { disponible: true, mesa: pick.id, ubicacion: pick.where, fecha: day, hora: time, personas: pax, ...(other ? { aviso: `${args.zona} ya está completa a esa hora: ofrezca esta mesa como alternativa.` } : {}) };
     }
     if (name === "crear_reserva") {
       const prev = voicePick.current;
       const id = prev && !taken.includes(prev.id) && pax <= (FREE.find((f) => f.id === prev.id)?.seats || 0) ? prev.id : pickTable(pref, pax, time, taken)?.id;
       const tb = TABLES.find((x) => x.id === id);
       if (!tb) return { error: "Ya no queda una mesa libre para ese grupo." };
-      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: "Hoy", time, name: args.nombre || "Cliente", pax, space: tb.zone, table: tb.id, live: true, channel: "Llamada atendida por el asistente" };
+      const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: day.charAt(0).toUpperCase() + day.slice(1), time, name: args.nombre || "Cliente", pax, space: tb.zone, table: tb.id, live: true, channel: "Llamada atendida por el asistente" };
       voicePick.current = null;
       onBook(r); // queda guardada aunque la animación de los agentes se corte al colgar
       marks.current = null;
       setAgentRun(bookRun(r));
-      return { reserva_id: r.id, mesa: tb.id, ubicacion: FREE.find((f) => f.id === tb.id)?.where, hora: time, confirmacion_whatsapp: "enviada", siguiente_paso: "Despídase confirmando la mesa y la hora, y termine con: que tenga un lindo día." };
+      return { reserva_id: r.id, mesa: tb.id, ubicacion: FREE.find((f) => f.id === tb.id)?.where, fecha: day, hora: time, confirmacion_whatsapp: "enviada", siguiente_paso: "Despídase confirmando la mesa, el día y la hora, y termine con: que tenga un lindo día." };
     }
     return { error: `Herramienta desconocida: ${name}` };
   };
@@ -675,7 +675,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 </div>
               </div>
               <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-[#0D1711] px-3 py-3">
-                {!voice.messages.length && !voice.partial && <li className="m-auto max-w-[230px] text-center text-[12px] leading-snug text-[#A9B4AD]">Llame y hable por el micrófono. Por ejemplo: <span className="text-white">"Quiero una mesa para cuatro a las ocho y media, junto a la ventana"</span>. El asistente revisa la cámara y le reserva.</li>}
+                {!voice.messages.length && !voice.partial && <li className="m-auto max-w-[230px] text-center text-[12px] leading-snug text-[#A9B4AD]">Llame y hable por el micrófono. Por ejemplo: <span className="text-white">"Quiero una mesa para cuatro hoy a las ocho y media, junto a la ventana"</span>. El asistente revisa la cámara y le reserva.</li>}
                 {voice.messages.filter((m) => m.who !== "s").map((m, i) => (
                   <li key={i} className={`flex ${m.who === "c" ? "justify-end" : "justify-start"}`}>
                     <div className={`msg max-w-[86%] rounded-lg px-2.5 py-1.5 text-[12.5px] leading-snug ${m.who === "c" ? "bg-[#F2C9A8] text-[#0D1711]" : "bg-[#20372A] text-white"}`}>

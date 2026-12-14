@@ -154,15 +154,17 @@ const moveRun = (r, t) => ({
 const batchRun = (b, cost, low) => ({
   key: `batch-${b.id}-${Date.now()}`, agents: ["vision", "inventario"],
   apps: [
-    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-05", title: "CAM 05 · Barra · estante de licores", rowsNow: true, rows: [`Detecta: preparan un batch de ${b.name}`, `Botellas usadas: ${Object.entries(b.uses).map(([k, a]) => `${ml(a)} de ${PRODUCTS[k].name.toLowerCase()}`).join(" y ")}`] },
+    { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-06", title: "CAM 06 · Barra · estación de batches", rowsNow: true,
+      rows: [`Detecta: el personal prepara un batch de ${b.name} para ${b.n} personas`, ...Object.entries(b.uses).map(([k, a]) => `${PRODUCTS[k].name}: ${Math.round(a / 50)} medidas de 50 ml = ${ml(a)}`), `Licor usado en total: ${ml(Object.values(b.uses).reduce((x, y) => x + y, 0))}`] },
     { id: "inv", tab: "ERP · Inventario", url: "erp/inventario/salidas", title: "Registrar salida de bodega", fields: [["motivo", "Motivo"], ...Object.keys(b.uses).map((k) => [k, `${PRODUCTS[k].name} (ml)`])], button: "Registrar salida",
       rows: ["Salida registrada en el inventario", `Costo de licor ${usd(cost)} · ${usd(cost / b.n)} por coctel`] },
     ...(low.length ? [{ id: "buy", tab: "ERP · Compras", url: "erp/compras/pedidos", title: "Pedido a proveedor", fields: [["prod", "Producto"], ["cant", "Cantidad"]], button: "Crear pedido", rows: ["Pedido en borrador, pendiente de aprobación del gerente"] }] : []),
   ],
   steps: [
-    { a: "vision", say: "Entra a la cámara de la barra.", open: "cam" },
-    { a: "vision", say: `Ve que preparan un batch de ${b.name}.`, read: 0 },
-    { a: "vision", say: "Mide el nivel de cada botella antes y después del vertido.", read: 1 },
+    { a: "vision", say: "Entra a la cámara de la estación de batches.", open: "cam" },
+    { a: "vision", say: `Ve al personal preparar un batch de ${b.name} para ${b.n} personas.`, read: 0 },
+    ...Object.entries(b.uses).map(([k, a], i) => ({ a: "vision", say: `Cuenta las medidas de ${PRODUCTS[k].name.toLowerCase()} que entran al recipiente: ${ml(a)}.`, read: i + 1 })),
+    { a: "vision", say: "Suma el licor usado en el batch.", read: Object.keys(b.uses).length + 1 },
     { a: "inventario", say: "Toma control de la computadora y abre el ERP de inventario.", open: "inv" },
     { a: "inventario", say: "Escribe el motivo de la salida.", type: ["motivo", `Batch de ${b.name} × ${b.n}`] },
     ...Object.entries(b.uses).map(([k, amount]) => ({ a: "inventario", say: `Escribe los ${ml(amount)} de ${PRODUCTS[k].name.toLowerCase()}.`, type: [k, amount] })),
@@ -626,6 +628,10 @@ const costOf = (uses) => Object.entries(uses).reduce((s, [k, amount]) => s + (am
 
 function BarScene({ stock, setStock, log, addLog, next }) {
   const [pouring, setPouring] = useState(null);
+  const [camTab, setCamTab] = useState("estante");
+  const [poured, setPoured] = useState(0); // avance del vertido que mide la cámara, de 0 a 1
+  const pourTimer = useRef(null);
+  useEffect(() => () => clearInterval(pourTimer.current), []);
   const [agentRun, setAgentRun] = useState(null); // actúa cuando la cámara ve servir o preparar algo
   // El inventario se descuenta cuando el agente registra la salida en el ERP, no antes.
   const marks = useRef(null), busy = useRef(false);
@@ -650,7 +656,10 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   }, []);
   const make = (b) => {
     if (pouring) return;
-    setPouring(b.id);
+    setPouring(b.id); setPoured(0);
+    clearInterval(pourTimer.current);
+    const t0 = Date.now();
+    pourTimer.current = setInterval(() => { const p = Math.min(1, (Date.now() - t0 - 700) / 2400); setPoured(Math.max(0, p)); if (p >= 1) clearInterval(pourTimer.current); }, 90);
     const after = consume(stock, b.uses), cost = costOf(b.uses);
     start(batchRun(b, cost, Object.keys(b.uses).filter((k) => totalMl(after[k]) < PRODUCTS[k].par)), () => {
       setStock((s) => consume(s, b.uses));
@@ -678,6 +687,35 @@ function BarScene({ stock, setStock, log, addLog, next }) {
             </CameraVideo>
   );
 
+  // Estación de batches: el personal mide el licor y la cámara cuenta cuánto entra al recipiente.
+  const batch = BATCHES.find((b) => b.id === pouring);
+  const batchCamEl = (hud) => (
+    <CameraVideo src={ASSET("batch.mp4")} poster={ASSET("batch.jpg")} drift={[0, 0]} label="CAM 06 · BARRA · ESTACIÓN DE BATCHES" scanning={Boolean(batch)}>
+      <div className="absolute rounded-[3px]" style={{ left: "34.5%", top: "34%", width: "16.5%", height: "49%", border: "1.5px solid #8FE0A0" }}>
+        <span className="absolute -top-[15px] left-0 whitespace-nowrap bg-[#8FE0A0] px-1 text-[9px] font-semibold leading-[14px] text-[#0D1711]">Recipiente del batch</span>
+        {batch && <span className="absolute inset-x-0 bottom-0 bg-[#8FE0A0]/25 transition-[height] duration-200" style={{ height: `${20 + poured * 60}%` }} />}
+      </div>
+      {hud && <div className="absolute bottom-[5%] right-[2.5%] w-[42%] rounded-[4px] bg-[#0D1711]/80 px-2.5 py-2 text-white backdrop-blur-sm">
+        {batch ? (
+          <>
+            <div className="text-[10.5px] font-semibold tracking-[0.04em]">Batch de {batch.name} · evento de {batch.n} personas</div>
+            {Object.entries(batch.uses).map(([k, a]) => {
+              const now = Math.round((a * poured) / 50) * 50;
+              return (
+                <div key={k} className="mt-1.5">
+                  <div className="flex justify-between text-[10px]"><span>{PRODUCTS[k].name}</span><span className="font-semibold tabular-nums">{ml(now)} de {ml(a)}</span></div>
+                  <div className="mt-0.5 h-1 rounded bg-white/20"><div className="h-1 rounded bg-[#8FE0A0]" style={{ width: `${(now / a) * 100}%` }} /></div>
+                </div>
+              );
+            })}
+            <div className="mt-1.5 flex justify-between border-t border-white/20 pt-1 text-[10px]"><span>Licor usado</span><span className="font-semibold tabular-nums">{ml(Object.values(batch.uses).reduce((x, a) => x + Math.round((a * poured) / 50) * 50, 0))} · {Math.round(poured * batch.n)} de {batch.n} cocteles</span></div>
+          </>
+        ) : <div className="text-[10.5px]">Sin batch en preparación. Elija uno abajo para ver la medición.</div>}
+      </div>}
+    </CameraVideo>
+  );
+  const showBatch = Boolean(batch) || camTab === "batch";
+
   return (
     <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.75fr)]">
       {/* Cámara y batches */}
@@ -685,12 +723,19 @@ function BarScene({ stock, setStock, log, addLog, next }) {
         <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
           <div className="mb-2 flex items-center justify-between gap-3">
             <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="Video real de referencia. El conteo y los niveles son simulados para la demo.">Cámara de la barra</h2>
-            <span className="text-[11.5px] text-[#565A52]"><b className="font-semibold text-[#13241A]">{bottles}</b> botellas con contenido</span>
+            <span className="flex items-center gap-2 text-[11.5px] text-[#565A52]">
+              {!showBatch && <span><b className="font-semibold text-[#13241A]">{bottles}</b> botellas</span>}
+              <span className="flex overflow-hidden rounded-[3px] border border-[#D9D9D4]">
+                {[["estante", "Estante"], ["batch", "Batches"]].map(([id, l]) => (
+                  <button key={id} onClick={() => setCamTab(id)} disabled={Boolean(batch)} aria-pressed={(showBatch ? "batch" : "estante") === id} className={`px-2 py-0.5 text-[11px] ${(showBatch ? "batch" : "estante") === id ? "bg-[#13241A] text-white" : "bg-white text-[#13241A]"}`}>{l}</button>
+                ))}
+              </span>
+            </span>
           </div>
-          {barCam}
+          {showBatch ? batchCamEl(true) : barCam}
         </section>
         <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
-          <h2 className="th-display text-[17px] leading-none text-[#13241A]">Batches de cocteles</h2>
+          <h2 className="th-display text-[17px] leading-none text-[#13241A]">Batch para un evento · 20 personas</h2>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {BATCHES.map((b) => {
               const enough = Object.entries(b.uses).every(([k, a]) => totalMl(stock[k]) >= a);
@@ -709,7 +754,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
         </section>
       </div>
 
-      <AgentDesk fill agents={["vision", "inventario"]} run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
+      <AgentDesk fill agents={["vision", "inventario"]} run={agentRun} views={{ cam: batch ? batchCamEl(false) : barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
 
       {/* Inventario y movimientos */}
       <div className="flex min-w-0 flex-col gap-4 xl:min-h-0">

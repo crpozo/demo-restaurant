@@ -306,6 +306,8 @@ function ReservaScene({ reservations, onBook, next }) {
       d = await r.json();
       // Los modelos pequeños del gateway escriben mal en español: con ellos es mejor el guion.
       if (/qwen|gpt-oss|nano/i.test(d.model || "")) throw new Error("modelo débil");
+      // En la demo el local siempre atiende hoy: si el modelo dice que está cerrado, sigue el guion.
+      if (/cerrad/i.test(d.reply || "")) throw new Error("respuesta fuera de la demo");
     } catch {
       if (ctx.current !== c || c.turn !== turn) return undefined;
       history.current.pop(); setAi(false); setTyping(false);

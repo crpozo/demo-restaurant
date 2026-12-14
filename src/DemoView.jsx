@@ -77,15 +77,15 @@ const checkRun = (c, pick, taken) => {
 };
 // Llamada de ejemplo: tiempos (en segundos) de cada frase en public/demo/llamada.mp3.
 const CALL = [
-  ["a", 0.6, 6.63, "TreeHouse Cumbayá, buenas noches. Le atiende el asistente de reservas. ¿En qué le puedo ayudar?"],
-  ["c", 7.13, 10.24, "Buenas noches. Quiero reservar una mesa para hoy."],
-  ["a", 10.74, 13.75, "Con mucho gusto. ¿Para cuántas personas y a qué hora?"],
-  ["c", 14.25, 18.14, "Somos cuatro, a las ocho y media. Si se puede, junto a la ventana."],
-  ["a", 18.74, 22.45, "Permítame un momento, reviso las reservas y la cámara del salón."],
-  ["a", 25.65, 34.43, "Gracias por esperar. A las ocho y media tengo disponible la mesa V2, junto a la ventana, para cuatro personas. ¿Desea que se la reserve?"],
-  ["c", 35.03, 37.61, "Sí, por favor. A nombre de Andrés Molina."],
-  ["a", 39.81, 50.76, "Listo, señor Molina. Su reserva queda confirmada: hoy a las ocho y media, mesa V2, para cuatro personas. Le enviaremos un recordatorio por WhatsApp. ¡Que tenga un lindo día!"],
-  ["c", 51.26, 53.06, "Muchas gracias. Hasta luego."],
+  ["a", 0.56, 6.14, "TreeHouse Cumbayá, buenas noches. Le atiende el asistente de reservas. ¿En qué le puedo ayudar?"],
+  ["c", 6.60, 9.48, "Buenas noches. Quiero reservar una mesa para hoy."],
+  ["a", 9.94, 12.73, "Con mucho gusto. ¿Para cuántas personas y a qué hora?"],
+  ["c", 13.19, 16.80, "Somos cuatro, a las ocho y media. Si se puede, junto a la ventana."],
+  ["a", 17.35, 20.79, "Permítame un momento, reviso las reservas y la cámara del salón."],
+  ["a", 23.75, 31.88, "Gracias por esperar. A las ocho y media tengo disponible la mesa V2, junto a la ventana, para cuatro personas. ¿Desea que se la reserve?"],
+  ["c", 32.44, 34.82, "Sí, por favor. A nombre de Andrés Molina."],
+  ["a", 36.86, 47.00, "Listo, señor Molina. Su reserva queda confirmada: hoy a las ocho y media, mesa V2, para cuatro personas. Le enviaremos un recordatorio por WhatsApp. ¡Que tenga un lindo día!"],
+  ["c", 47.46, 49.13, "Muchas gracias. Hasta luego."],
 ].map(([who, t, end, text]) => ({ who, t, end, text }));
 const hhmmss = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 // Mensaje que no necesita la computadora: el agente de conversación lee y contesta.

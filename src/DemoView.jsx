@@ -122,19 +122,20 @@ const cancelRun = (r, t, old) => ({
   key: `cancel-${r.id}`, agents: ["reservas", "vision", "chat"],
   apps: [
     { id: "res", tab: "Sistema de reservas", url: "sistema/reservas/agenda", title: "Agenda de reservas · cambios", rowsNow: true,
-      rows: [`${old.time} · ${old.name} · mesa ${t.id}: CANCELADA por el cliente`, `Lista de espera de la terraza: ${r.name}, ${r.pax} personas, ${r.time} (hoy en la mesa ${r.table})`] },
+      rows: [`${old.time} · ${old.name} · mesa ${t.id}: CANCELADA por el cliente, por chat`, `Lista de espera de la terraza: ${r.name}, ${r.pax} personas, ${r.time} (hoy en la mesa ${r.table})`] },
     { id: "cam", tab: "Cámaras", url: "sistema/camaras/cam-01", title: "CAM 01 · Salón · mesa " + t.id, rowsNow: true,
       rows: [`Mesa ${t.id}: las personas se levantan`, `Mesa ${t.id}: vacía, sin nadie sentado`] },
   ],
   steps: [
-    { a: "reservas", say: "Recibe una cancelación y abre la agenda.", open: "res" },
-    { a: "reservas", say: `La reserva de la mesa ${t.id} en la terraza canceló.`, read: 0, mark: 1 },
+    { a: "chat", say: `Lee el mensaje de ${old.name}: quiere cancelar su reserva de hoy.` },
+    { a: "reservas", say: "Abre la agenda y busca esa reserva.", open: "res" },
+    { a: "reservas", say: `Cancela la reserva de la mesa ${t.id} en la terraza.`, read: 0, mark: 1 },
     { a: "vision", say: "Abre la cámara del salón para confirmar la mesa.", open: "cam" },
     { a: "vision", say: `Ve que las personas de la mesa ${t.id} se levantan.`, read: 0, mark: 2 },
     { a: "vision", say: `Confirma que la mesa ${t.id} quedó vacía.`, read: 1, mark: 3 },
     { a: "reservas", say: "Busca quién había pedido la terraza a esa hora.", open: "res" },
     { a: "reservas", say: `Encuentra a ${r.name}, que preguntó por la terraza.`, read: 1 },
-    { a: "chat", say: `Le escribe a ${r.name} para ofrecerle la mesa ${t.id}.`, mark: 4 },
+    { a: "chat", say: `Le escribe a ${r.name}, en el otro chat, para ofrecerle la mesa ${t.id}.`, mark: 4 },
   ],
 });
 const moveRun = (r, t) => ({
@@ -290,13 +291,17 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const [view, setView] = useState({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   const [agentRun, setAgentRun] = useState(null); // los agentes solo actúan cuando llega un mensaje
   const [customer, setCustomer] = useState(0);
+  const [tab, setTab] = useState("a"); // dos chats: "a" el cliente que reserva · "b" otro cliente que cancela
+  const [msgs2, setMsgs2] = useState([]);
+  const [typing2, setTyping2] = useState(false);
+  const [unread, setUnread] = useState(false);
   const [screen, setScreen] = useState("ad"); // el cliente llega desde un anuncio en redes y pasa al chat
   const [freed, setFreed] = useState({ id: null, step: 0 }); // mesa que canceló: 1 cancelada · 2 se levantan · 3 vacía
   const ctx = useRef({ phase: "start", declined: [] });
   const timers = useRef([]);
   const endRef = useRef(null);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [msgs.length, typing]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [msgs.length, typing, msgs2.length, typing2, tab]);
   const taken = reservations.map((r) => r.table);
 
   const later = (fn, ms) => timers.current.push(setTimeout(fn, ms));
@@ -328,15 +333,27 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   };
 
   // Después de reservar: una mesa de la terraza cancela y el asistente le escribe al cliente por su cuenta.
-  const cancelTable = () => {
-    const c = ctx.current, r = c.res;
-    if (!r || typing) return;
-    const t = TABLES.find((x) => x.id === (r.pax <= 4 ? "T5" : "T4"));
-    const b = BOOKED.find((x) => x[3] === t.id), old = { time: b[0], name: b[1] };
-    c.phase = "freeing"; c.swap = t.id; sync(); setFreed({ id: t.id, step: 0 });
+  const cancelTarget = () => {
+    const r = ctx.current.res; if (!r) return null;
+    const t = TABLES.find((x) => x.id === (r.pax <= 4 ? "T5" : "T4")), b = BOOKED.find((x) => x[3] === t.id);
+    return { r, t, old: { time: b[0], name: b[1] } };
+  };
+  // Chat 2: otro cliente cancela su mesa de la terraza. Los agentes la liberan y avisan al primer cliente en su chat.
+  const send2 = (text) => {
+    if (typing2) return;
+    setDraft("");
+    setMsgs2((m) => [...m, { who: "u", text, at: hhmm() }]);
+    const c = ctx.current, x = cancelTarget();
+    if (!x || freed.id) { setTyping2(true); later(() => { setTyping2(false); setMsgs2((m) => [...m, { who: "b", text: "Su reserva ya está cancelada. Estamos a la orden. ¡Que tenga un lindo día!", at: hhmm() }]); }, 900); return; }
+    const { r, t, old } = x;
+    c.phase = "freeing"; c.swap = t.id; sync(); setFreed({ id: t.id, step: 0 }); setTyping2(true);
     marks.current = (m) => {
       if (m >= 1 && m <= 3) setFreed({ id: t.id, step: m });
-      if (m === 4) { c.phase = "swap"; say(`Buenas noticias, ${r.name.split(" ")[0]}. Se acaba de liberar la mesa ${t.id} en la terraza: esa reserva canceló y la cámara confirma que la mesa ya está vacía. ¿Desea que cambie su reserva a la terraza o prefiere mantener la mesa ${r.table}?`); sync(); }
+      if (m === 1) { setTyping2(false); setMsgs2((l) => [...l, { who: "b", text: `Lamentamos que no pueda acompañarnos. Su reserva de hoy a las ${old.time}, mesa ${t.id} de la terraza, queda cancelada sin costo. Cuando guste, con gusto le agendamos otra fecha. ¡Que tenga un lindo día!`, at: hhmm() }]); }
+      if (m === 4) {
+        c.phase = "swap"; say(`Buenas noticias, ${r.name.split(" ")[0]}. Se acaba de liberar la mesa ${t.id} en la terraza: esa reserva canceló y la cámara confirma que la mesa ya está vacía. ¿Desea que cambie su reserva a la terraza o prefiere mantener la mesa ${r.table}?`); sync();
+        setUnread(true); later(() => { setTab("a"); setUnread(false); }, 1600);
+      }
     };
     setAgentRun(cancelRun(r, t, old));
   };
@@ -419,6 +436,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
 
   const send = (raw) => {
     const text = raw.trim();
+    if (text && tab === "b") return send2(text);
     if (!text || typing) return undefined;
     setDraft("");
     setMsgs((m) => [...m, { who: "u", text, at: hhmm() }]);
@@ -450,14 +468,14 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const clearChat = () => {
     timers.current.forEach(clearTimeout); timers.current = []; marks.current = null;
     ctx.current = { phase: "start", declined: [] }; history.current = [];
-    setMsgs([]); setTyping(false); setDraft("");
+    setMsgs([]); setTyping(false); setDraft(""); setMsgs2([]); setTyping2(false); setTab("a"); setUnread(false);
     setView({ phase: "start", time: null, pax: null, offer: null, checkStep: -1 });
   };
   const reset = () => { setScreen("ad"); clearChat(); setCustomer(0); onBook(null); setAgentRun(null); setFreed({ id: null, step: 0 }); };
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
-  const chips = typing ? [] : {
+  const chips = tab === "b" ? (typing2 || msgs2.length ? [] : ["Hola, tengo que cancelar mi reserva de hoy"]) : typing ? [] : {
     start: ["Hola, quiero reservar una mesa"],
     details: ["Somos 5, hoy a las 8, al frente de los artistas"],
     offer: ["Ya, perfecto, hazme la reserva", "¿Y en la terraza?"],
@@ -503,6 +521,17 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1.3fr)]">
       {/* Teléfono */}
       <div className="mx-auto flex w-full max-w-[380px] flex-col xl:min-h-0">
+        {screen === "chat" && (
+          <div role="tablist" aria-label="Chats" className="mb-2 grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] text-[11.5px]">
+            {[["a", "Chat 1", "Cliente que reserva"], ["b", "Chat 2", "Cliente que cancela"]].map(([id, n, l]) => (
+              <button key={id} role="tab" aria-selected={tab === id} disabled={id === "b" && !ctx.current.res} onClick={() => { setTab(id); if (id === "a") setUnread(false); }}
+                className={`relative px-2 py-1.5 text-left leading-tight transition-colors disabled:text-[#B4B0A4] ${tab === id ? "bg-[#13241A] text-white" : "bg-white text-[#13241A]"}`}>
+                <b className="block font-semibold">{n}</b>{l}
+                {id === "a" && unread && tab !== "a" && <i className="absolute right-2 top-2 h-2 w-2 animate-pulse rounded-full bg-[#E0553D]" />}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
           {screen === "ad" ? (
             <div className="flex min-h-0 flex-1 flex-col bg-white">
@@ -531,13 +560,13 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
             <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-[14px] font-semibold">TreeHouse Cumbayá</span>
-              <span className="block text-[11.5px] text-[#A9B4AD]">{typing ? "escribiendo…" : ai ? "en línea · asistente con IA" : "en línea · asistente de reservas"}</span>
+              <span className="block text-[11.5px] text-[#A9B4AD]">{(tab === "b" ? typing2 : typing) ? "escribiendo…" : ai ? "en línea · asistente con IA" : "en línea · asistente de reservas"}</span>
             </span>
             <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#A9B4AD] hover:text-white"><RotateCcw size={16} /></button>
           </div>
           <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
-            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">Chat de demostración, con el formato de WhatsApp{customer > 0 ? ` · cliente ${customer + 1}` : ""}</li>
-            {msgs.map((m, i) => (
+            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">{tab === "b" ? `Chat de ${cancelTarget()?.old.name || "otro cliente"}, que tiene una mesa en la terraza` : `Chat de demostración, con el formato de WhatsApp${customer > 0 ? ` · cliente ${customer + 1}` : ""}`}</li>
+            {(tab === "b" ? msgs2 : msgs).map((m, i) => (
               <li key={i} className={`flex ${m.who === "u" ? "justify-end" : "justify-start"}`}>
                 <div className={`max-w-[84%] rounded-lg px-3 py-2 text-[13.5px] leading-snug shadow-sm ${m.who === "u" ? "rounded-tr-sm bg-[#DDEEDD] text-[#13241A]" : "rounded-tl-sm bg-white text-[#13241A]"}`}>
                   {m.text}
@@ -545,12 +574,12 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 </div>
               </li>
             ))}
-            {typing && <li className="flex justify-start"><div className="flex gap-1 rounded-lg rounded-tl-sm bg-white px-3 py-3 shadow-sm">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
+            {(tab === "b" ? typing2 : typing) && <li className="flex justify-start"><div className="flex gap-1 rounded-lg rounded-tl-sm bg-white px-3 py-3 shadow-sm">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
             <li ref={endRef} aria-hidden="true" />
           </ol>
-          {view.phase === "done" && !typing && (
+          {tab === "a" && view.phase === "done" && !typing && (
             <div className="flex flex-col gap-1.5 px-3 pb-2">
-              {!freed.id && ctx.current.res && <button onClick={cancelTable} className="w-full rounded-full bg-[#9C5F43] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#87503A]">Una mesa de la terraza cancela</button>}
+              {!freed.id && ctx.current.res && <button onClick={() => setTab("b")} className="w-full rounded-full bg-[#9C5F43] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#87503A]">Ver el chat 2: otro cliente cancela</button>}
               <button onClick={nextCustomer} className="w-full rounded-full bg-[#13241A] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#20372A]">Ahora escribe otro cliente y pide lo mismo</button>
             </div>
           )}
@@ -562,7 +591,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
           <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className="flex items-center gap-2 bg-[#F4F1EC] px-3 pb-3">
             <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Escribe un mensaje" aria-label="Mensaje"
               className="min-w-0 flex-1 rounded-full border border-[#E4E4E0] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
-            <button type="submit" aria-label="Enviar" disabled={!draft.trim() || typing} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
+            <button type="submit" aria-label="Enviar" disabled={!draft.trim() || (tab === "b" ? typing2 : typing)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
           </>)}
         </div>

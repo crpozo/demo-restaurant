@@ -432,7 +432,7 @@ function ReservaScene({ reservations, onBook, next }) {
   );
 
   return (
-    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[310px_minmax(0,1.3fr)_minmax(0,0.9fr)]">
+    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1.3fr)]">
       {/* Teléfono */}
       <div className="mx-auto flex w-full max-w-[380px] flex-col xl:min-h-0">
         <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
@@ -611,7 +611,7 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   );
 
   return (
-    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.2fr)_minmax(0,0.85fr)]">
+    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.75fr)]">
       {/* Cámara y batches */}
       <div className="th-scroll flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
         <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">

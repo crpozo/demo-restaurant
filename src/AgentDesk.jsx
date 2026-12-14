@@ -171,19 +171,6 @@ export default function AgentDesk({ run, idle, onMark, focus, views, agents, fil
   if (fill) {
     return (
       <section aria-label="Agentes por detrás" className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-[#E4E4E0] bg-white p-4 xl:h-full xl:min-h-0">
-        <ul className="flex flex-wrap gap-1.5">
-          {roster.map((id) => {
-            const on = st.agent === id;
-            return (
-              <li key={id} title={AGENTS[id][1]} className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors ${on ? "border-[#13241A] bg-[#13241A] text-white" : "border-[#E4E4E0] text-[#13241A]"}`}>
-                <Bot size={13} strokeWidth={1.6} />
-                <span className="font-medium">{AGENTS[id][0].replace("Agente de ", "").replace(/^./, (c) => c.toUpperCase())}</span>
-                <span className={`flex items-center gap-1 ${on ? "text-[#F2C9A8]" : "text-[#8A8D85]"}`}>{on && <i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#F2C9A8]" />}{status(id).toLowerCase()}</span>
-              </li>
-            );
-          })}
-          <li className="ml-auto self-center rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación</li>
-        </ul>
         {screenEl}
         {logEl}
       </section>

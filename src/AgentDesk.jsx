@@ -13,7 +13,7 @@ export const AGENTS = {
   vision: ["Agente de visión", "Lee las cámaras"],
   reservas: ["Agente de reservas", "Opera el sistema de reservas"],
   inventario: ["Agente de inventario", "Opera el ERP de inventario"],
-  factura: ["Agente de facturación", "Opera el ERP y el portal del SRI"],
+  factura: ["Agente de facturación", "Opera Contífico y el envío al SRI"],
 };
 
 const EMPTY = { app: null, vals: {}, shown: {}, seen: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };

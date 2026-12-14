@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AgentDesk from "./AgentDesk.jsx";
 import { API_BASE } from "./voice/agentConfig.js";
-import { ArrowRight, Bookmark, Camera, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bookmark, Camera, Drum, Guitar, MicVocal, Music, Piano, Heart, Check, CheckCheck, FileText, Martini, MessageCircle, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 
 /* Vista · Demo guiada en tres escenas:
    1) reserva por chat, cruzando el sistema de reservas con la cámara del salón;
@@ -185,26 +185,27 @@ const invoiceRun = ({ table, buyer, buyerId, subtotal, service, iva, total }) =>
   apps: [
     { id: "pos", tab: "Punto de venta", url: "erp/pos/cuenta", title: `Cuenta · ${table}`, rowsNow: true,
       rows: [`${BILL.length} productos · subtotal ${usd(subtotal)}`, `Servicio 10 %: ${usd(service)} · IVA 15 %: ${usd(iva)}`, `Total a cobrar: ${usd(total)}`] },
-    { id: "erp", tab: "ERP · Facturación", url: "erp/facturacion/nueva", title: "Nueva factura", fields: [["cli", "Cliente"], ["ruc", "Cédula o RUC"], ["sub", "Subtotal"], ["tot", "Total con servicio e IVA"]], button: "Generar y firmar",
-      rows: ["Comprobante XML generado", "Firmado con la firma electrónica del local"] },
-    { id: "sri", tab: "SRI · Comprobantes", url: "sri/comprobantes/recepcion (pruebas)", title: "Envío de comprobante electrónico", fields: [["doc", "Comprobante"]], button: "Enviar al SRI",
+    { id: "erp", tab: "Contífico · Facturación", url: "contifico/ventas/factura/nueva", title: "Nueva factura de venta", fields: [["cli", "Cliente"], ["ruc", "Cédula o RUC"], ["sub", "Subtotal"], ["tot", "Total con servicio e IVA"]], button: "Generar y firmar",
+      rows: ["Factura creada en Contífico con el detalle de la cuenta", "Firmada con la firma electrónica del local"] },
+    { id: "sri", tab: "Contífico · Documentos", url: "contifico/documentos/electronicos (pruebas)", title: "Documentos electrónicos · envío al SRI", fields: [["doc", "Comprobante"]], button: "Enviar al SRI",
       rows: ["Recibido por el SRI", "Estado: AUTORIZADO"] },
   ],
   steps: [
     { a: "factura", say: "Toma control de la computadora y abre la cuenta de la mesa.", open: "pos" },
     { a: "factura", say: `Lee el total a cobrar: ${usd(total)}.`, read: 2 },
-    { a: "factura", say: "Entra al ERP de facturación.", open: "erp" },
-    { a: "factura", say: "Escribe el cliente.", type: ["cli", buyer] },
+    { a: "factura", say: "Entra a Contífico, el sistema de facturación del local.", open: "erp" },
+    { a: "factura", say: "Escribe el cliente, con los datos que ya dio al reservar.", type: ["cli", buyer] },
     { a: "factura", say: "Escribe la identificación.", type: ["ruc", buyerId] },
     { a: "factura", say: "Escribe el subtotal.", type: ["sub", usd(subtotal)] },
     { a: "factura", say: "Escribe el total.", type: ["tot", usd(total)] },
     { a: "factura", say: "Genera el comprobante.", click: true, mark: 1 },
     { a: "factura", say: "Verifica que quedó firmado.", read: 1, mark: 2 },
-    { a: "factura", say: "Abre el portal del SRI.", open: "sri" },
-    { a: "factura", say: "Carga el comprobante.", type: ["doc", `factura-${SERIE}-${SECUENCIAL}.xml`] },
-    { a: "factura", say: "Envía el comprobante.", click: true, mark: 3 },
+    { a: "factura", say: "Abre los documentos electrónicos de Contífico.", open: "sri" },
+    { a: "factura", say: "Selecciona la factura recién creada.", type: ["doc", `factura-${SERIE}-${SECUENCIAL}.xml`] },
+    { a: "factura", say: "La envía al SRI.", click: true, mark: 3 },
     { a: "factura", say: "Recibe la autorización.", read: 1, mark: 4 },
     { a: "inventario", say: "Descuenta del inventario el licor de los cocteles vendidos." },
+    { a: "factura", say: "Cuadra la venta con la factura para el cierre de caja." },
     { a: "chat", say: "Envía la factura al cliente por WhatsApp y correo." },
   ],
 });
@@ -221,7 +222,7 @@ const TABLES = [
   ["B1", "Balcón", 4, 735, 448, 75, 70, "f", "f"], ["B2", "Balcón", 2, 905, 455, 75, 62, "o", "r"],
 ].map(([id, zone, seats, x, y, w, h, now, at]) => ({ id, zone, seats, x, y, w, h, now, at }));
 const ZONE_ORDER = ["Escenario", "Ventana", "Salón", "Terraza", "Balcón"];
-const STAGE = { x: 330, y: 618, w: 330, h: 62 }; // dónde tocan los artistas, sobre la toma
+const STAGE = { x: 322, y: 602, w: 346, h: 104 }; // dónde tocan los artistas, sobre la toma
 // Mesas libres esta noche (las mismas que conoce el servidor en infra/lambda/chat.mjs).
 const FREE = [
   { id: "E1", seats: 6, where: "justo al frente del escenario" },
@@ -507,8 +508,20 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   // La misma toma se ve en la tarjeta de abajo y dentro de la pantalla del agente, cuando entra a "Cámaras".
   const salonCam = (
             <CameraVideo src={ASSET("mesas.mp4")} poster={ASSET("mesas.jpg")} drift={[-1.33, -2.78]} label="CAM 01 · SALÓN · CENITAL" scanning={view.phase === "checking" && view.checkStep === 1}>
-              <div className="absolute flex items-center justify-center rounded-[3px] border border-dashed border-[#F2C9A8] bg-[#9C5F43]/35 text-[9.5px] font-semibold tracking-[0.12em] text-white"
-                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%` }}>ESCENARIO</div>
+              {/* Terraza resaltada como zona */}
+              <div className="absolute rounded-[5px] border-2 border-[#F2C9A8] bg-[#F2C9A8]/15" style={{ left: `${(695 / 1280) * 100}%`, top: `${(58 / 720) * 100}%`, width: `${(515 / 1280) * 100}%`, height: `${(372 / 720) * 100}%` }}>
+                <span className="absolute bottom-0 right-0 rounded-tl-[4px] bg-[#F2C9A8] px-1.5 text-[9.5px] font-bold leading-[15px] tracking-[0.12em] text-[#0D1711]">TERRAZA</span>
+              </div>
+              {/* Escenario con la banda tocando (dibujada sobre la toma) */}
+              <div className="absolute overflow-hidden rounded-[4px] border border-[#F2C9A8] text-white"
+                style={{ left: `${(STAGE.x / 1280) * 100}%`, top: `${(STAGE.y / 720) * 100}%`, width: `${(STAGE.w / 1280) * 100}%`, height: `${(STAGE.h / 720) * 100}%`, background: "radial-gradient(ellipse at 25% 0%, rgba(255,214,150,.55), transparent 55%), radial-gradient(ellipse at 75% 0%, rgba(255,170,120,.5), transparent 55%), rgba(60,32,20,.92)" }}>
+                <div className="flex h-[62%] items-center justify-around px-[6%]">
+                  {[Guitar, MicVocal, Drum, Piano].map((Icon, i) => (
+                    <span key={i} className="demo-band flex aspect-square h-[82%] items-center justify-center rounded-full bg-[#0D1711] ring-1 ring-[#F2C9A8]" style={{ animationDelay: `${i * 0.18}s` }}><Icon className="h-[62%] w-[62%]" strokeWidth={1.8} /></span>
+                  ))}
+                </div>
+                <div className="flex h-[38%] items-center justify-center gap-1 whitespace-nowrap bg-[#0D1711]/70 text-[8.5px] font-bold tracking-[0.12em]"><Music className="demo-band h-[70%] w-auto text-[#F2C9A8]" strokeWidth={2} />BANDA EN VIVO</div>
+              </div>
               {TABLES.map((t) => {
                 const mine = reservations.find((r) => r.table === t.id), offered = !mine && (view.phase === "offer" || view.phase === "name") && view.offer === t.id && atHour;
                 const fr = freed.id === t.id ? freed.step : 0, leaving = fr === 2 && !mine; // la mesa que canceló
@@ -550,18 +563,14 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 <span className="leading-tight"><span className="block text-[12.5px] font-semibold text-[#13241A]">treehouse.cumbaya</span><span className="block text-[11px] text-[#6C7067]">Publicidad</span></span>
               </div>
               <div className="relative min-h-0 flex-1 overflow-hidden bg-[#0D1711]">
-                <img src={`${import.meta.env.BASE_URL}cameras/terraza.jpg`} alt="Mesas de la terraza de un restaurante" className="h-full w-full object-cover" />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1711]/90 to-transparent px-3 pb-3 pt-10 text-white">
-                  <div className="th-display text-[21px] leading-tight">Música en vivo esta noche</div>
-                  <div className="mt-0.5 text-[12px] text-white/85">Reserve su mesa frente al escenario.</div>
-                </div>
+                <img src={ASSET("anuncio.webp")} alt="Anuncio de Tree House: Esta Navidad nos reunimos en Tree House. Menú de tres tiempos, vino y espumante. 24 de diciembre, almuerzo o cena. Reserva tu mesa." className="h-full w-full object-cover" />
               </div>
               <button onClick={() => { setScreen("chat"); send("Hola, vi su anuncio en Instagram y quiero reservar una mesa"); }} className="flex shrink-0 items-center justify-between bg-[#13241A] px-3 py-2.5 text-left text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">
                 <span className="flex items-center gap-2"><MessageCircle size={15} /> Reservar por WhatsApp</span><ArrowRight size={15} />
               </button>
               <div className="shrink-0 px-3 py-2">
                 <div className="flex items-center justify-between text-[#13241A]"><span className="flex gap-3"><Heart size={19} strokeWidth={1.7} /><MessageCircle size={19} strokeWidth={1.7} /><Send size={19} strokeWidth={1.7} /></span><Bookmark size={19} strokeWidth={1.7} /></div>
-                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Parrilla, coctelería de autor y artistas en vivo. Escríbanos y le reservamos su mesa en segundos.</p>
+                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Esta Navidad nos reunimos en Tree House. Reserva tu mesa por WhatsApp.</p>
               </div>
             </div>
           ) : (<>
@@ -927,7 +936,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
       </section>
       <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,0.95fr)]">
         <section className="th-scroll min-w-0 rounded-lg border border-[#E4E4E0] bg-white p-3 xl:min-h-0 xl:overflow-y-auto">
-          <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="La mesa que se reservó por chat pide la cuenta. Se cobra y se factura desde el mismo sistema.">Cuenta · {table}</h2>
+          <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="La mesa que se reservó por chat pide la cuenta. El agente la factura en Contífico.">Cuenta · {table}</h2>
           <table className="mt-2 w-full text-[12.5px]">
             <tbody>
               {BILL.map(([n, q, p]) => (
@@ -950,7 +959,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
           </button>
         </section>
 
-        <AgentDesk fill run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar al ERP, llenar la factura y enviarla al SRI." />
+        <AgentDesk fill run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar a Contífico, llenar la factura y enviarla al SRI." />
 
         <div className="th-scroll flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
           <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
@@ -986,12 +995,27 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
             )}
           </section>
           <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
-            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Un solo sistema</h2>
-            <ul className="mt-2 flex flex-col gap-1 text-[12px] text-[#13241A]">
-              {["El asistente responde y reserva solo", "La cámara lee la distribución real", "El licor se descuenta al servir y al facturar", "Factura propia, directa al SRI, sin Contífico"].map((x) => (
-                <li key={x} className="flex gap-1.5 leading-snug"><Check size={13} className="mt-0.5 shrink-0 text-[#2F6B42]" /><span>{x}</span></li>
-              ))}
-            </ul>
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="th-display text-[17px] leading-none text-[#13241A]">Mejoras sobre Contífico</h2>
+              <span className="text-[10.5px] text-[#6C7067]">Se mantiene Contífico</span>
+            </div>
+            <table className="mt-2 w-full text-[11.5px] leading-snug">
+              <thead><tr className="text-left text-[10px] uppercase tracking-[0.08em] text-[#8A8D85]"><th className="w-[44%] pb-1 font-medium">Hoy</th><th className="pb-1 font-medium">Con los agentes</th></tr></thead>
+              <tbody>
+                {[
+                  ["La factura se digita a mano", "Se llena sola al cerrar la cuenta"],
+                  ["Se piden otra vez los datos del cliente", "Vienen de la reserva por WhatsApp"],
+                  ["El licor se descuenta al cierre", "Se descuenta al facturar"],
+                  ["El cliente espera la factura impresa", "Le llega por WhatsApp y correo"],
+                  ["Caja y facturas se cuadran a mano", "Cierre cuadrado y alerta si el SRI rechaza"],
+                ].map(([was, now]) => (
+                  <tr key={was} className="border-t border-[#EEEEEA] align-top">
+                    <td className="py-1 pr-2 text-[#8A8D85]">{was}</td>
+                    <td className="py-1 text-[#13241A]"><span className="flex gap-1.5"><Check size={12} className="mt-0.5 shrink-0 text-[#2F6B42]" />{now}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         </div>
       </div>
@@ -1007,7 +1031,7 @@ const Label = ({ children }) => <div className="mb-2 text-[11px] font-medium upp
 const SCENES = [
   { id: "reserva", n: 1, label: "Reserva por WhatsApp", hint: "El cliente escribe y el asistente reserva" },
   { id: "barra", n: 2, label: "Barra e inventario", hint: "La cámara cuenta el licor en tiempo real" },
-  { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "Se cobra y se factura en el mismo sistema" },
+  { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "El agente factura en Contífico, sin digitar" },
 ];
 
 export default function DemoView({ onReservation }) {
@@ -1028,6 +1052,8 @@ export default function DemoView({ onReservation }) {
         .demo-scan { animation: demo-scan 1.3s linear infinite; }
         @keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143,224,160,.7); } 50% { box-shadow: 0 0 0 7px rgba(143,224,160,0); } }
         .demo-pulse { animation: demo-pulse 1.4s ease-out infinite; }
+        @keyframes demo-band { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-8%) scale(1.07); } }
+        .demo-band { animation: demo-band .62s ease-in-out infinite; }
       `}</style>
       <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 xl:h-full xl:min-h-[560px]`}>
         <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">

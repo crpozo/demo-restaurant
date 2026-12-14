@@ -9,11 +9,11 @@ import { Bot, Check, Lock, MousePointer2 } from "lucide-react";
    paso = { a: agente, say: texto, open | type: [campo, valor] | click: true | read: fila, mark } */
 
 export const AGENTS = {
-  chat: ["Agente de conversación", "Atiende el chat de WhatsApp"],
+  chat: ["Agente de conversación", "Atiende el chat de Instagram"],
   vision: ["Agente de visión", "Lee las cámaras"],
   reservas: ["Agente de reservas", "Opera el sistema de reservas"],
   inventario: ["Agente de inventario", "Opera el ERP de inventario"],
-  factura: ["Agente de facturación", "Opera Contífico y el envío al SRI"],
+  factura: ["Agente de facturación", "Opera el ERP y el envío al SRI"],
 };
 
 const EMPTY = { app: null, vals: {}, shown: {}, seen: {}, hl: null, cur: null, press: false, log: [], agent: null, done: false };

@@ -81,7 +81,7 @@ const msgRun = (text) => ({
   steps: [
     { a: "chat", say: `Lee el mensaje del cliente: "${text.length > 60 ? `${text.slice(0, 60)}…` : text}"` },
     { a: "chat", say: "Entiende qué pide y qué datos faltan." },
-    { a: "chat", say: "Le responde por WhatsApp." },
+    { a: "chat", say: "Le responde por el chat de Instagram." },
   ],
 });
 const pourRun = (k, amount, drink) => ({
@@ -127,7 +127,7 @@ const cancelRun = (r, t, old) => ({
       rows: [`Mesa ${t.id}: las personas se levantan`, `Mesa ${t.id}: vacía, sin nadie sentado`] },
   ],
   steps: [
-    { a: "chat", say: `El cliente dio el nombre de la reserva: ${old.name}. Quiere cancelarla.` },
+    { a: "chat", say: `Reconoce la cuenta que escribe: es ${old.name}, que ya había reservado por este chat. Quiere cancelar.` },
     { a: "reservas", say: `Abre la agenda y busca la reserva a nombre de ${old.name}.`, open: "res" },
     { a: "reservas", say: `Cancela la reserva de la mesa ${t.id} en la terraza.`, read: 0, mark: 1 },
     { a: "vision", say: "Abre la cámara del salón para confirmar la mesa.", open: "cam" },
@@ -185,28 +185,28 @@ const invoiceRun = ({ table, buyer, buyerId, subtotal, service, iva, total }) =>
   apps: [
     { id: "pos", tab: "Punto de venta", url: "erp/pos/cuenta", title: `Cuenta · ${table}`, rowsNow: true,
       rows: [`${BILL.length} productos · subtotal ${usd(subtotal)}`, `Servicio 10 %: ${usd(service)} · IVA 15 %: ${usd(iva)}`, `Total a cobrar: ${usd(total)}`] },
-    { id: "erp", tab: "Contífico · Facturación", url: "contifico/ventas/factura/nueva", title: "Nueva factura de venta", fields: [["cli", "Cliente"], ["ruc", "Cédula o RUC"], ["sub", "Subtotal"], ["tot", "Total con servicio e IVA"]], button: "Generar y firmar",
-      rows: ["Factura creada en Contífico con el detalle de la cuenta", "Firmada con la firma electrónica del local"] },
-    { id: "sri", tab: "Contífico · Documentos", url: "contifico/documentos/electronicos (pruebas)", title: "Documentos electrónicos · envío al SRI", fields: [["doc", "Comprobante"]], button: "Enviar al SRI",
+    { id: "erp", tab: "ERP · Facturación", url: "erp/ventas/factura/nueva", title: "Nueva factura de venta", fields: [["cli", "Cliente"], ["ruc", "Cédula o RUC"], ["sub", "Subtotal"], ["tot", "Total con servicio e IVA"]], button: "Generar y firmar",
+      rows: ["Factura creada en el ERP con el detalle de la cuenta", "Firmada con la firma electrónica del local"] },
+    { id: "sri", tab: "ERP · Documentos", url: "erp/documentos/electronicos (pruebas)", title: "Documentos electrónicos · envío al SRI", fields: [["doc", "Comprobante"]], button: "Enviar al SRI",
       rows: ["Recibido por el SRI", "Estado: AUTORIZADO"] },
   ],
   steps: [
     { a: "factura", say: "Toma control de la computadora y abre la cuenta de la mesa.", open: "pos" },
     { a: "factura", say: `Lee el total a cobrar: ${usd(total)}.`, read: 2 },
-    { a: "factura", say: "Entra a Contífico, el sistema de facturación del local.", open: "erp" },
+    { a: "factura", say: "Entra al ERP, el sistema de facturación del local.", open: "erp" },
     { a: "factura", say: "Escribe el cliente, con los datos que ya dio al reservar.", type: ["cli", buyer] },
     { a: "factura", say: "Escribe la identificación.", type: ["ruc", buyerId] },
     { a: "factura", say: "Escribe el subtotal.", type: ["sub", usd(subtotal)] },
     { a: "factura", say: "Escribe el total.", type: ["tot", usd(total)] },
     { a: "factura", say: "Genera el comprobante.", click: true, mark: 1 },
     { a: "factura", say: "Verifica que quedó firmado.", read: 1, mark: 2 },
-    { a: "factura", say: "Abre los documentos electrónicos de Contífico.", open: "sri" },
+    { a: "factura", say: "Abre los documentos electrónicos del ERP.", open: "sri" },
     { a: "factura", say: "Selecciona la factura recién creada.", type: ["doc", `factura-${SERIE}-${SECUENCIAL}.xml`] },
     { a: "factura", say: "La envía al SRI.", click: true, mark: 3 },
     { a: "factura", say: "Recibe la autorización.", read: 1, mark: 4 },
     { a: "inventario", say: "Descuenta del inventario el licor de los cocteles vendidos." },
     { a: "factura", say: "Cuadra la venta con la factura para el cierre de caja." },
-    { a: "chat", say: "Envía la factura al cliente por WhatsApp y correo." },
+    { a: "chat", say: "Envía la factura al cliente por el mismo chat y por correo." },
   ],
 });
 
@@ -315,14 +315,14 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   const marks = useRef(null);
   const makeReservation = (name, text) => {
     const c = ctx.current, t = TABLES.find((x) => x.id === c.offer);
-    const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de WhatsApp" };
+    const r = { id: `RS-${String(Math.floor(1000 + Math.random() * 9000))}`, date: c.day.charAt(0).toUpperCase() + c.day.slice(1), time: c.time || "20:00", name, pax: c.pax || 2, space: t.zone, table: t.id, live: true, channel: "Chat de Instagram" };
     c.phase = "saving"; setTyping(true); sync();
     marks.current = (m) => {
       if (m === 1) { c.res = r; onBook(r); } // el agente guardó: aparece en la cámara y en la lista
       if (m === 2) {
         c.phase = "done"; say(typeof text === "function" ? text(r) : text); sync({ checkStep: 3 });
         // Poco después, otro cliente escribe por su cuenta para cancelar: llega como notificación al chat 2.
-        if (!c.cancelAsked) later(() => { if (ctx.current.cancelAsked) return; send2Ref.current("Hola, tengo que cancelar mi reserva de hoy"); setUnread2(true); }, 2200);
+        if (!c.cancelAsked && !ctx.current.cancelSent) later(() => { if (ctx.current.cancelAsked) return; send2Ref.current("Hola, tengo que cancelar mi reserva de hoy"); setUnread2(true); }, 2200);
       }
     };
     setAgentRun(bookRun(r));
@@ -353,12 +353,11 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
     const c = ctx.current, x = cancelTarget();
     if (!x || freed.id) { setTyping2(true); later(() => { setTyping2(false); setMsgs2((m) => [...m, { who: "b", text: "Su reserva ya está cancelada. Estamos a la orden. ¡Que tenga un lindo día!", at: hhmm() }]); }, 900); return; }
     const { r, t, old } = x;
-    // Primero pregunta a nombre de quién está la reserva, para saber qué mesa es.
-    if (!c.cancelAsked) { c.cancelAsked = true; setTyping2(true); later(() => { setTyping2(false); setMsgs2((l) => [...l, { who: "b", text: "Lamentamos que no pueda acompañarnos. Con gusto le ayudo con la cancelación. ¿A nombre de quién está la reserva?", at: hhmm() }]); }, 900); return; }
+    c.cancelAsked = true;
     c.phase = "freeing"; c.swap = t.id; sync(); setFreed({ id: t.id, step: 0 }); setTyping2(true);
     marks.current = (m) => {
       if (m >= 1 && m <= 3) setFreed({ id: t.id, step: m });
-      if (m === 1) { setTyping2(false); setMsgs2((l) => [...l, { who: "b", text: `Gracias. Encontré la reserva a nombre de ${old.name}: hoy a las ${old.time}, mesa ${t.id} de la terraza. Queda cancelada sin costo. Cuando guste, con gusto le agendamos otra fecha. ¡Que tenga un lindo día!`, at: hhmm() }]); }
+      if (m === 1) { setTyping2(false); setMsgs2((l) => [...l, { who: "b", text: `Lamentamos que no pueda acompañarnos, ${old.name.split(" ")[0]}. Veo su reserva de hoy a las ${old.time}, mesa ${t.id} de la terraza: queda cancelada sin costo. Cuando guste, con gusto le agendamos otra fecha. ¡Que tenga un lindo día!`, at: hhmm() }]); }
       if (m === 4) {
         c.phase = "swap"; say(`Buenas noticias, ${r.name.split(" ")[0]}. Se acaba de liberar la mesa ${t.id} en la terraza: esa reserva canceló y la cámara confirma que la mesa ya está vacía. ¿Desea que cambie su reserva a la terraza o prefiere mantener la mesa ${r.table}?`); sync();
         setUnread(true); later(() => { setTab("a"); setUnread(false); }, 1600);
@@ -485,7 +484,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   // Otro cliente escribe: chat nuevo, pero las reservas anteriores siguen en el sistema.
   const nextCustomer = () => { clearChat(); setCustomer((n) => n + 1); };
 
-  const chips = tab === "b" ? (typing2 || freed.id ? [] : !msgs2.length ? ["Hola, tengo que cancelar mi reserva de hoy"] : [`A nombre de ${cancelTarget()?.old.name}`]) : typing ? [] : {
+  const chips = tab === "b" ? (typing2 || freed.id || msgs2.length ? [] : ["Hola, tengo que cancelar mi reserva de hoy"]) : typing ? [] : {
     start: ["Hola, quiero reservar una mesa"],
     details: ["Somos 5, hoy a las 8, al frente de los artistas"],
     offer: ["Ya, perfecto, hazme la reserva", "¿Y en la terraza?"],
@@ -554,7 +553,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
             ))}
           </div>
         )}
-        <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-[#F4F1EC] shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
+        <div className="flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] bg-white shadow-[0_18px_40px_rgba(19,36,26,0.18)]">
           {screen === "ad" ? (
             <div className="flex min-h-0 flex-1 flex-col bg-white">
               <div className="flex shrink-0 items-center justify-between border-b border-[#EEEEEA] px-3 py-2 text-[13px] font-semibold text-[#13241A]"><span>Instagram</span><span className="flex gap-3 text-[#13241A]"><Heart size={17} strokeWidth={1.7} /><Send size={17} strokeWidth={1.7} /></span></div>
@@ -566,33 +565,32 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
                 <img src={ASSET("anuncio.webp")} alt="Anuncio de Tree House: Esta Navidad nos reunimos en Tree House. Menú de tres tiempos, vino y espumante. 24 de diciembre, almuerzo o cena. Reserva tu mesa." className="h-full w-full object-cover" />
               </div>
               <button onClick={() => { setScreen("chat"); send("Hola, vi su anuncio en Instagram y quiero reservar una mesa"); }} className="flex shrink-0 items-center justify-between bg-[#13241A] px-3 py-2.5 text-left text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">
-                <span className="flex items-center gap-2"><MessageCircle size={15} /> Reservar por WhatsApp</span><ArrowRight size={15} />
+                <span className="flex items-center gap-2"><MessageCircle size={15} /> Enviar mensaje</span><ArrowRight size={15} />
               </button>
               <div className="shrink-0 px-3 py-2">
                 <div className="flex items-center justify-between text-[#13241A]"><span className="flex gap-3"><Heart size={19} strokeWidth={1.7} /><MessageCircle size={19} strokeWidth={1.7} /><Send size={19} strokeWidth={1.7} /></span><Bookmark size={19} strokeWidth={1.7} /></div>
-                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Esta Navidad nos reunimos en Tree House. Reserva tu mesa por WhatsApp.</p>
+                <p className="mt-1.5 text-[12px] leading-snug text-[#13241A]"><b className="font-semibold">treehouse.cumbaya</b> Esta Navidad nos reunimos en Tree House. Reserva tu mesa por mensaje directo.</p>
               </div>
             </div>
           ) : (<>
-          <div className="flex items-center gap-3 bg-[#13241A] px-4 py-3 text-white">
-            <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-white text-[13px] text-[#13241A]">TH</span>
+          <div className="flex items-center gap-3 border-b border-[#EEEEEA] bg-white px-4 py-2.5 text-[#13241A]">
+            <span className="th-display flex h-9 w-9 items-center justify-center rounded-full bg-[#13241A] text-[13px] text-white">TH</span>
             <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-[14px] font-semibold">TreeHouse Cumbayá</span>
-              <span className="block text-[11.5px] text-[#A9B4AD]">{(tab === "b" ? typing2 : typing) ? "escribiendo…" : ai ? "en línea · asistente con IA" : "en línea · asistente de reservas"}</span>
+              <span className="block truncate text-[14px] font-semibold">treehouse.cumbaya</span>
+              <span className="block text-[11.5px] text-[#6C7067]">{(tab === "b" ? typing2 : typing) ? "escribiendo…" : ai ? "Activo ahora · asistente con IA" : "Activo ahora · asistente de reservas"}</span>
             </span>
-            <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#A9B4AD] hover:text-white"><RotateCcw size={16} /></button>
+            <button onClick={reset} aria-label="Reiniciar el chat" title="Reiniciar el chat" className="rounded p-1.5 text-[#6C7067] hover:text-[#13241A]"><RotateCcw size={16} /></button>
           </div>
           <ol className="th-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
-            <li className="mx-auto rounded bg-white/80 px-2.5 py-1 text-center text-[10.5px] text-[#6C7067]">{tab === "b" ? "Chat de otro cliente, que tiene una mesa reservada en la terraza" : `Chat de demostración, con el formato de WhatsApp${customer > 0 ? ` · cliente ${customer + 1}` : ""}`}</li>
+            <li className="mx-auto px-2.5 py-1 text-center text-[10.5px] text-[#8A8D85]">{tab === "b" ? "Chat de otra clienta: el sistema la reconoce por su cuenta, porque ya reservó por aquí" : `Chat de demostración, con el formato de Instagram${customer > 0 ? ` · cliente ${customer + 1}` : ""}`}</li>
             {(tab === "b" ? msgs2 : msgs).map((m, i) => (
               <li key={i} className={`flex ${m.who === "u" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[84%] rounded-lg px-3 py-2 text-[13.5px] leading-snug shadow-sm ${m.who === "u" ? "rounded-tr-sm bg-[#DDEEDD] text-[#13241A]" : "rounded-tl-sm bg-white text-[#13241A]"}`}>
+                <div title={m.at} className={`msg max-w-[84%] rounded-[18px] px-3 py-2 text-[13.5px] leading-snug ${m.who === "u" ? "rounded-br-[5px] bg-[#3797F0] text-white" : "rounded-bl-[5px] bg-[#EFEFEF] text-[#13241A]"}`}>
                   {m.text}
-                  <span className="ml-2 inline-flex translate-y-0.5 items-center gap-0.5 text-[10px] text-[#8A8D83]">{m.at}{m.who === "u" && <CheckCheck size={12} className="text-[#4F8FB0]" />}</span>
                 </div>
               </li>
             ))}
-            {(tab === "b" ? typing2 : typing) && <li className="flex justify-start"><div className="flex gap-1 rounded-lg rounded-tl-sm bg-white px-3 py-3 shadow-sm">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
+            {(tab === "b" ? typing2 : typing) && <li className="flex justify-start"><div className="flex gap-1 rounded-[18px] rounded-bl-[5px] bg-[#EFEFEF] px-3 py-3">{[0, 1, 2].map((d) => <i key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#8A8D83]" style={{ animationDelay: `${d * 0.15}s` }} />)}</div></li>}
             <li ref={endRef} aria-hidden="true" />
           </ol>
           {chips.length > 0 && (
@@ -600,9 +598,9 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
               {chips.map((c) => <button key={c} onClick={() => send(c)} className="rounded-full border border-[#13241A] bg-white px-3 py-1.5 text-[12.5px] font-medium text-[#13241A] transition-colors hover:bg-[#13241A] hover:text-white">{c}</button>)}
             </div>
           )}
-          <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className="flex items-center gap-2 bg-[#F4F1EC] px-3 pb-3">
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Escribe un mensaje" aria-label="Mensaje"
-              className="min-w-0 flex-1 rounded-full border border-[#E4E4E0] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
+          <form onSubmit={(e) => { e.preventDefault(); send(draft); }} className="flex items-center gap-2 bg-white px-3 pb-3">
+            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Enviar mensaje…" aria-label="Mensaje"
+              className="min-w-0 flex-1 rounded-full border border-[#DBDBDB] bg-white px-4 py-2.5 text-[13.5px] outline-none focus:border-[#13241A]" />
             <button type="submit" aria-label="Enviar" disabled={!draft.trim() || (tab === "b" ? typing2 : typing)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#13241A] text-white transition-colors hover:bg-[#20372A] disabled:bg-[#C9CCC6]"><Send size={16} /></button>
           </form>
           </>)}
@@ -936,7 +934,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
       </section>
       <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,0.95fr)]">
         <section className="th-scroll min-w-0 rounded-lg border border-[#E4E4E0] bg-white p-3 xl:min-h-0 xl:overflow-y-auto">
-          <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="La mesa que se reservó por chat pide la cuenta. El agente la factura en Contífico.">Cuenta · {table}</h2>
+          <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="La mesa que se reservó por chat pide la cuenta. El agente la factura en el ERP del local.">Cuenta · {table}</h2>
           <table className="mt-2 w-full text-[12.5px]">
             <tbody>
               {BILL.map(([n, q, p]) => (
@@ -959,7 +957,7 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
           </button>
         </section>
 
-        <AgentDesk fill run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar a Contífico, llenar la factura y enviarla al SRI." />
+        <AgentDesk fill run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar al ERP, llenar la factura y enviarla al SRI." />
 
         <div className="th-scroll flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
           <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
@@ -996,17 +994,17 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
           </section>
           <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="th-display text-[17px] leading-none text-[#13241A]">Mejoras sobre Contífico</h2>
-              <span className="text-[10.5px] text-[#6C7067]">Se mantiene Contífico</span>
+              <h2 className="th-display text-[17px] leading-none text-[#13241A]">Mejoras en la facturación</h2>
+              <span className="text-[10.5px] text-[#6C7067]">Sin cambiar de sistema</span>
             </div>
             <table className="mt-2 w-full text-[11.5px] leading-snug">
               <thead><tr className="text-left text-[10px] uppercase tracking-[0.08em] text-[#8A8D85]"><th className="w-[44%] pb-1 font-medium">Hoy</th><th className="pb-1 font-medium">Con los agentes</th></tr></thead>
               <tbody>
                 {[
                   ["La factura se digita a mano", "Se llena sola al cerrar la cuenta"],
-                  ["Se piden otra vez los datos del cliente", "Vienen de la reserva por WhatsApp"],
+                  ["Se piden otra vez los datos del cliente", "Vienen de la reserva por chat"],
                   ["El licor se descuenta al cierre", "Se descuenta al facturar"],
-                  ["El cliente espera la factura impresa", "Le llega por WhatsApp y correo"],
+                  ["El cliente espera la factura impresa", "Le llega por chat y correo"],
                   ["Caja y facturas se cuadran a mano", "Cierre cuadrado y alerta si el SRI rechaza"],
                 ].map(([was, now]) => (
                   <tr key={was} className="border-t border-[#EEEEEA] align-top">
@@ -1029,9 +1027,9 @@ const CardTitle = ({ children }) => <h2 className="th-display text-[22px] text-[
 const Label = ({ children }) => <div className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#8A8D85]">{children}</div>;
 
 const SCENES = [
-  { id: "reserva", n: 1, label: "Reserva por WhatsApp", hint: "El cliente escribe y el asistente reserva" },
+  { id: "reserva", n: 1, label: "Reserva por Instagram", hint: "El cliente escribe y el asistente reserva" },
   { id: "barra", n: 2, label: "Barra e inventario", hint: "La cámara cuenta el licor en tiempo real" },
-  { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "El agente factura en Contífico, sin digitar" },
+  { id: "ventas", n: 3, label: "Ventas y factura al SRI", hint: "El agente factura en el ERP, sin digitar" },
 ];
 
 export default function DemoView({ onReservation }) {

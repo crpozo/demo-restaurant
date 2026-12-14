@@ -151,7 +151,7 @@ export default function TreeHouseOS() {
 
         {/* Título de la vista + contenido */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[#E4E4E0] px-5 py-2.5">
+          <div className={activeTab === "demo" ? "sr-only" : "flex shrink-0 items-center justify-between gap-4 border-b border-[#E4E4E0] px-5 py-2.5"}>
             <div className="flex min-w-0 items-baseline gap-3">
               <h1 className="th-display truncate text-[24px] leading-tight">{current.title}</h1>
               <span className="hidden text-[12px] text-[#6C7067] sm:inline">TreeHouse Cumbayá</span>

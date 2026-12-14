@@ -611,96 +611,87 @@ function BarScene({ stock, setStock, log, addLog, next }) {
   );
 
   return (
-    <div className="flex flex-col gap-5">
-    <AgentDesk agents={["vision", "inventario"]} run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
-    <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Card>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>Cámara de la barra</CardTitle>
-              <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Apunta al estante de licores: cuenta las botellas y estima cuánto queda en cada una.</p>
-            </div>
-            <span className="text-[12px] text-[#565A52]"><b className="th-display text-[24px] text-[#13241A]">{bottles}</b> botellas con contenido</span>
+    <div className="grid gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.2fr)_minmax(0,0.85fr)]">
+      {/* Cámara y batches */}
+      <div className="th-scroll flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
+        <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="Video real de referencia. El conteo y los niveles son simulados para la demo.">Cámara de la barra</h2>
+            <span className="text-[11.5px] text-[#565A52]"><b className="font-semibold text-[#13241A]">{bottles}</b> botellas con contenido</span>
           </div>
-          <div className="mt-4">
-            {barCam}
-          </div>
-          <p className="mt-3 text-[12px] text-[#5C6059]">Video real de referencia. El conteo y los niveles son simulados para la demo.</p>
-        </Card>
-
-        <Card>
-          <CardTitle>Batches de cocteles</CardTitle>
-          <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">Cuando la barra prepara un batch, la cámara ve el vertido y descuenta el licor del inventario.</p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {barCam}
+        </section>
+        <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
+          <h2 className="th-display text-[17px] leading-none text-[#13241A]">Batches de cocteles</h2>
+          <div className="mt-2 grid grid-cols-2 gap-2">
             {BATCHES.map((b) => {
               const enough = Object.entries(b.uses).every(([k, a]) => totalMl(stock[k]) >= a);
               const cost = costOf(b.uses);
               return (
-                <div key={b.id} className="flex flex-col rounded-md border border-[#E4E4E0] p-3.5">
-                  <div className="flex items-baseline justify-between"><span className="th-display text-[19px] text-[#13241A]">{b.name} × {b.n}</span><span className="text-[11.5px] text-[#6A6F6A]">{usd(cost / b.n)} de licor c/u</span></div>
-                  <div className="mt-1 flex-1 text-[12px] text-[#5C6059]">{Object.entries(b.uses).map(([k, a]) => `${ml(a)} ${PRODUCTS[k].name.toLowerCase()}`).join(" · ")}</div>
-                  <button onClick={() => make(b)} disabled={!enough || Boolean(pouring)}
-                    className="mt-3 flex items-center justify-center gap-2 rounded-[3px] bg-[#13241A] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:cursor-not-allowed disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
-                    <Martini size={14} /> {pouring === b.id ? "Detectando el vertido…" : enough ? "Preparar batch" : "No alcanza el licor"}
+                <div key={b.id} title={`${Object.entries(b.uses).map(([k, a]) => `${ml(a)} de ${PRODUCTS[k].name.toLowerCase()}`).join(" + ")} · ${usd(cost / b.n)} de licor por coctel`} className="flex items-center justify-between gap-2 rounded-md border border-[#E4E4E0] py-1.5 pl-2.5 pr-1.5">
+                  <span className="th-display min-w-0 truncate text-[15px] leading-tight text-[#13241A]">{b.name} × {b.n}</span>
+                  <button onClick={() => make(b)} disabled={!enough || Boolean(pouring)} aria-label={`Preparar batch de ${b.name}`}
+                    className="flex shrink-0 items-center gap-1.5 rounded-[3px] bg-[#13241A] px-2 py-1.5 text-[11.5px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:cursor-not-allowed disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
+                    <Martini size={12} /> {pouring === b.id ? "Detectando…" : enough ? "Preparar" : "No alcanza"}
                   </button>
                 </div>
               );
             })}
           </div>
-        </Card>
+        </section>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-4">
-        <Card>
+      <AgentDesk fill agents={["vision", "inventario"]} run={agentRun} views={{ cam: barCam }} onMark={(m) => marks.current?.(m)} idle="En espera. El agente actúa cuando la cámara ve servir un coctel o preparar un batch." />
+
+      {/* Inventario y movimientos */}
+      <div className="flex min-w-0 flex-col gap-4 xl:min-h-0">
+        <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
           <div className="flex items-baseline justify-between gap-3">
-            <CardTitle>Inventario de licores</CardTitle>
-            <span className="text-[12px] text-[#6A6F6A]">Valor en estante {usd0(value)}</span>
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Inventario de licores</h2>
+            <span className="text-[11.5px] text-[#6A6F6A]">En estante {usd0(value)}</span>
           </div>
-          <table className="mt-3 w-full text-[12.5px]">
-            <thead><tr className="text-left text-[11px] uppercase tracking-[0.08em] text-[#8A8D85]"><th className="pb-2 font-medium">Licor</th><th className="pb-2 text-right font-medium">Botellas</th><th className="pb-2 text-right font-medium">Queda</th></tr></thead>
+          <table className="mt-2 w-full text-[12px]">
             <tbody>
               {Object.entries(PRODUCTS).map(([k, p]) => {
                 const total = totalMl(stock[k]), isLow = total < p.par;
                 return (
-                  <tr key={k} className="border-t border-[#EEEEEA]">
-                    <td className="py-2">
-                      <span className="flex items-center gap-1.5">{p.name}{isLow && <TriangleAlert size={12} className="text-[#9C5F43]" />}</span>
-                      <span className="relative mt-1 block h-1.5 rounded bg-[#EEEEEA]">
-                        <span className="block h-1.5 rounded transition-[width] duration-700" style={{ width: `${(total / (p.xs.length * BOTTLE_ML)) * 100}%`, background: isLow ? "#C99672" : "#8FA590" }} />
-                        <i className="absolute -top-0.5 h-2.5 w-px bg-[#13241A]" style={{ left: `${(p.par / (p.xs.length * BOTTLE_ML)) * 100}%` }} title="Mínimo" />
+                  <tr key={k} className="border-t border-[#EEEEEA] first:border-0">
+                    <td className="py-1">
+                      <span className="flex items-center gap-1.5">{p.name}{isLow && <TriangleAlert size={11} className="text-[#9C5F43]" />}</span>
+                      <span className="relative mt-0.5 block h-1 rounded bg-[#EEEEEA]">
+                        <span className="block h-1 rounded transition-[width] duration-700" style={{ width: `${(total / (p.xs.length * BOTTLE_ML)) * 100}%`, background: isLow ? "#C99672" : "#8FA590" }} />
+                        <i className="absolute -top-0.5 h-2 w-px bg-[#13241A]" style={{ left: `${(p.par / (p.xs.length * BOTTLE_ML)) * 100}%` }} title="Mínimo" />
                       </span>
                     </td>
-                    <td className="w-[70px] py-2 text-right">{(total / BOTTLE_ML).toFixed(1).replace(".", ",")}</td>
-                    <td className={`w-[84px] py-2 text-right font-semibold ${isLow ? "text-[#9C5F43]" : "text-[#13241A]"}`}>{ml(total)}</td>
+                    <td className="w-[62px] py-1 text-right text-[#6A6F6A]">{(total / BOTTLE_ML).toFixed(1).replace(".", ",")} bot.</td>
+                    <td className={`w-[70px] py-1 text-right font-semibold ${isLow ? "text-[#9C5F43]" : "text-[#13241A]"}`}>{ml(total)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
           {low.length > 0 && (
-            <div className="mt-3 rounded-md border border-[#E3C4B2] bg-[#FBF3EE] px-3 py-2.5 text-[12.5px] leading-relaxed text-[#7A4A28]">
-              <b className="font-semibold">Bajo el mínimo:</b> {low.map((k) => PRODUCTS[k].name.toLowerCase()).join(", ")}. Pedido sugerido al proveedor: {low.map((k) => `${Math.ceil((PRODUCTS[k].xs.length * BOTTLE_ML - totalMl(stock[k])) / BOTTLE_ML)} de ${PRODUCTS[k].name.toLowerCase()}`).join(", ")}.
+            <div className="mt-2 rounded-md border border-[#E3C4B2] bg-[#FBF3EE] px-2.5 py-1.5 text-[11.5px] leading-snug text-[#7A4A28]">
+              <b className="font-semibold">Bajo el mínimo.</b> Pedido sugerido: {low.map((k) => `${Math.ceil((PRODUCTS[k].xs.length * BOTTLE_ML - totalMl(stock[k])) / BOTTLE_ML)} de ${PRODUCTS[k].name.toLowerCase()}`).join(", ")}.
             </div>
           )}
-        </Card>
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle>Movimientos de hoy</CardTitle>
-            <button onClick={next} className="flex items-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: ventas y factura <ArrowRight size={14} /></button>
+        </section>
+        <section className="flex min-h-[150px] flex-col rounded-lg border border-[#E4E4E0] bg-white p-3 xl:min-h-0 xl:flex-1">
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Movimientos de hoy</h2>
+            <button onClick={next} className="flex items-center gap-1.5 rounded-[3px] bg-[#13241A] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#20372A]">Siguiente: factura <ArrowRight size={13} /></button>
           </div>
-          <ul className="mt-3 flex max-h-[230px] flex-col overflow-y-auto text-[12.5px]">
+          <ul className="th-scroll mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto text-[12px]">
             {log.length === 0 && <li className="text-[#6C7067]">Los movimientos aparecen aquí a medida que la cámara los detecta.</li>}
             {log.map((l) => (
-              <li key={l.id} className="grid grid-cols-[44px_1fr] gap-2 border-t border-[#EEEEEA] py-2 first:border-0">
+              <li key={l.id} className="grid grid-cols-[40px_1fr] gap-2 border-t border-[#EEEEEA] py-1.5 first:border-0">
                 <span className="text-[#6A6F6A]">{l.at}</span>
-                <span><span className={l.big ? "font-semibold text-[#13241A]" : ""}>{l.text}</span><span className="block text-[11.5px] text-[#6A6F6A]">{l.detail}</span></span>
+                <span><span className={l.big ? "font-semibold text-[#13241A]" : ""}>{l.text}</span><span className="block text-[11px] leading-snug text-[#6A6F6A]">{l.detail}</span></span>
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       </div>
-    </div>
     </div>
   );
 }
@@ -755,97 +746,83 @@ function SalesScene({ reservation, setStock, addLog, invoice, setInvoice }) {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] lg:grid-cols-4">
+    <div className="flex flex-col gap-4 xl:h-full xl:min-h-0">
+      <section className="grid shrink-0 grid-cols-2 gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] lg:grid-cols-4">
         {kpis.map(([k, v, note]) => (
-          <div key={k} className="bg-white px-5 py-4">
-            <div className="text-[12px] text-[#6A6F6A]">{k}</div>
-            <div className="th-display mt-1 text-[32px] leading-none text-[#13241A]">{v}</div>
-            <div className="mt-2 text-[11.5px] text-[#6A6F6A]">{note}</div>
+          <div key={k} className="flex items-baseline gap-2.5 bg-white px-4 py-2">
+            <span className="th-display text-[24px] leading-none text-[#13241A]">{v}</span>
+            <span className="min-w-0"><span className="block text-[12px] text-[#13241A]">{k}</span><span className="block truncate text-[11px] text-[#6A6F6A]">{note}</span></span>
           </div>
         ))}
       </section>
-      <AgentDesk run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar al ERP, llenar la factura y enviarla al SRI." />
-      <div className="grid gap-5 xl:grid-cols-[1fr_1.15fr]">
-        <Card>
-          <CardTitle>Cuenta · {table}</CardTitle>
-          <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">La mesa que se reservó por chat pide la cuenta. Se cobra y se factura desde el mismo sistema.</p>
-          <table className="mt-4 w-full text-[13px]">
+      <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.25fr)_minmax(0,0.95fr)]">
+        <section className="th-scroll min-w-0 rounded-lg border border-[#E4E4E0] bg-white p-3 xl:min-h-0 xl:overflow-y-auto">
+          <h2 className="th-display text-[17px] leading-none text-[#13241A]" title="La mesa que se reservó por chat pide la cuenta. Se cobra y se factura desde el mismo sistema.">Cuenta · {table}</h2>
+          <table className="mt-2 w-full text-[12.5px]">
             <tbody>
               {BILL.map(([n, q, p]) => (
-                <tr key={n} className="border-t border-[#EEEEEA] first:border-0"><td className="py-2">{n}</td><td className="w-[50px] py-2 text-center text-[#6A6F6A]">× {q}</td><td className="w-[84px] py-2 text-right">{usd(q * p)}</td></tr>
+                <tr key={n} className="border-t border-[#EEEEEA] first:border-0"><td className="py-1">{n}</td><td className="w-[40px] py-1 text-center text-[#6A6F6A]">× {q}</td><td className="w-[70px] py-1 text-right">{usd(q * p)}</td></tr>
               ))}
             </tbody>
           </table>
-          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-y-1 border-t border-[#E4E4E0] pt-3 text-[12.5px] text-[#565A52]">
+          <dl className="mt-1 grid grid-cols-[1fr_auto] gap-y-0.5 border-t border-[#E4E4E0] pt-2 text-[12px] text-[#565A52]">
             <dt>Subtotal</dt><dd className="text-right">{usd(subtotal)}</dd>
             <dt>Servicio 10 %</dt><dd className="text-right">{usd(service)}</dd>
             <dt>IVA 15 %</dt><dd className="text-right">{usd(iva)}</dd>
-            <dt className="pt-1.5 text-[14px] font-semibold text-[#13241A]">Total</dt><dd className="pt-1.5 text-right text-[16px] font-semibold text-[#13241A]">{usd(total)}</dd>
+            <dt className="pt-1 text-[13.5px] font-semibold text-[#13241A]">Total</dt><dd className="pt-1 text-right text-[15px] font-semibold text-[#13241A]">{usd(total)}</dd>
           </dl>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            <input value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} disabled={step >= 0} placeholder="Nombre (vacío: consumidor final)" aria-label="Nombre para la factura" className="rounded-[3px] border border-[#D9D9D4] px-3 py-2 text-[13px] outline-none focus:border-[#13241A] disabled:bg-[#F3F3F1]" />
-            <input value={buyer.id} onChange={(e) => setBuyer({ ...buyer, id: e.target.value.replace(/\D/g, "").slice(0, 13) })} disabled={step >= 0} placeholder="Cédula o RUC" inputMode="numeric" aria-label="Cédula o RUC" className="rounded-[3px] border border-[#D9D9D4] px-3 py-2 text-[13px] outline-none focus:border-[#13241A] disabled:bg-[#F3F3F1]" />
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <input value={buyer.name} onChange={(e) => setBuyer({ ...buyer, name: e.target.value })} disabled={step >= 0} placeholder="Nombre" title="Vacío: consumidor final" aria-label="Nombre para la factura" className="min-w-0 rounded-[3px] border border-[#D9D9D4] px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#13241A] disabled:bg-[#F4F4F1]" />
+            <input value={buyer.id} onChange={(e) => setBuyer({ ...buyer, id: e.target.value.replace(/\D/g, "").slice(0, 13) })} disabled={step >= 0} placeholder="Cédula o RUC" inputMode="numeric" aria-label="Cédula o RUC" className="min-w-0 rounded-[3px] border border-[#D9D9D4] px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#13241A] disabled:bg-[#F4F4F1]" />
           </div>
-          <button onClick={emit} disabled={step >= 0} className="mt-3 flex w-full items-center justify-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-3 text-[14px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
-            <FileText size={15} /> {done ? "Factura emitida" : step >= 0 ? "Emitiendo…" : "Cobrar y emitir factura"}
+          <button onClick={emit} disabled={step >= 0} className="mt-2 flex w-full items-center justify-center gap-2 rounded-[3px] bg-[#13241A] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#20372A] disabled:bg-[#E4E4E0] disabled:text-[#8A8D83]">
+            <FileText size={14} /> {done ? "Factura emitida" : step >= 0 ? "Emitiendo…" : "Cobrar y emitir factura"}
           </button>
-        </Card>
+        </section>
 
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle>Factura electrónica</CardTitle>
-                <p className="mt-0.5 text-[12.5px] text-[#6A6F6A]">El agente de facturación arma el comprobante en el ERP, lo firma y lo envía al SRI.</p>
-              </div>
-              <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación · ambiente de pruebas</span>
+        <AgentDesk fill run={agentRun} onMark={onMark} idle="Al cobrar la cuenta, aquí se ve al agente entrar al ERP, llenar la factura y enviarla al SRI." />
+
+        <div className="th-scroll flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
+          <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="th-display text-[17px] leading-none text-[#13241A]">Factura electrónica</h2>
+              <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[10.5px] text-[#5C6059]">Simulación · pruebas</span>
             </div>
-            <ol className="mt-4 grid gap-2 sm:grid-cols-4">
+            <ol className="mt-2 grid grid-cols-4 gap-1">
               {SRI_STEPS.map((s, i) => {
                 const ok = step > i, doing = step === i;
                 return (
-                  <li key={s} className={`rounded-md border px-3 py-2.5 text-[12px] leading-snug transition-colors ${ok ? "border-[#13241A] bg-[#13241A] text-white" : doing ? "border-[#9C5F43] text-[#9C5F43]" : "border-[#E4E4E0] text-[#8A8D85]"}`}>
-                    <span className="mb-1 flex h-4 w-4 items-center justify-center rounded-full border border-current text-[9px]">{ok ? <Check size={10} /> : i + 1}</span>{s}{doing ? "…" : ""}
+                  <li key={s} className={`flex items-center gap-1 rounded-md border px-1.5 py-1 text-[11.5px] leading-snug transition-colors ${ok ? "border-[#13241A] bg-[#13241A] text-white" : doing ? "border-[#9C5F43] text-[#9C5F43]" : "border-[#E4E4E0] text-[#8A8D85]"}`}>
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-current text-[9px]">{ok ? <Check size={10} /> : i + 1}</span><span className="truncate" title={s}>{["XML", "Firma", "Envío", "SRI"][i]}</span>
                   </li>
                 );
               })}
             </ol>
             {done ? (
-              <div className="mt-4 rounded-md border border-[#D3D9D3] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="th-display text-[20px] text-[#13241A]">Factura {SERIE.slice(0, 3)}-{SERIE.slice(3)}-{SECUENCIAL}</span>
-                  <span className="flex items-center gap-1.5 rounded-[3px] bg-[#E3F1E5] px-2 py-1 text-[11.5px] font-semibold text-[#2F6B42]"><ShieldCheck size={13} /> AUTORIZADO · {invoice.at}</span>
+              <div className="mt-2 rounded-md border border-[#D3D9D3] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="th-display text-[15px] text-[#13241A]">Factura {SERIE.slice(0, 3)}-{SERIE.slice(3)}-{SECUENCIAL}</span>
+                  <span className="flex items-center gap-1 rounded-[3px] bg-[#E3F1E5] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#2F6B42]"><ShieldCheck size={12} /> AUTORIZADO · {invoice.at}</span>
                 </div>
-                <dl className="mt-3 grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[12.5px]">
-                  <dt className="text-[#6A6F6A]">Emisor</dt><dd>TreeHouse Cumbayá · RUC {RUC} (de demostración)</dd>
+                <dl className="mt-2 grid grid-cols-[62px_1fr] gap-x-2 gap-y-1 text-[11.5px] leading-snug">
+                  <dt className="text-[#6A6F6A]">Emisor</dt><dd>RUC {RUC} (demostración)</dd>
                   <dt className="text-[#6A6F6A]">Cliente</dt><dd>{invoice.buyer} · {invoice.buyerId}</dd>
                   <dt className="text-[#6A6F6A]">Total</dt><dd className="font-semibold text-[#13241A]">{usd(invoice.total)}</dd>
-                  <dt className="text-[#6A6F6A]">Clave de acceso</dt><dd className="break-all font-mono text-[11.5px]">{invoice.clave}</dd>
+                  <dt className="text-[#6A6F6A]">Clave</dt><dd className="break-all font-mono text-[10.5px]">{invoice.clave}</dd>
                 </dl>
-                <p className="mt-3 border-t border-[#EEEEEA] pt-3 text-[12px] leading-relaxed text-[#5C6059]">El RIDE se envía al cliente por WhatsApp y correo. La venta ya descontó del inventario el licor de los cocteles (ver Barra e inventario).</p>
               </div>
             ) : (
-              <p className="mt-4 rounded-md border border-dashed border-[#DDD6CA] px-4 py-5 text-[12.5px] text-[#6C7067]">La factura autorizada aparece aquí al cobrar la cuenta.</p>
+              <p className="mt-2 rounded-md border border-dashed border-[#DDD6CA] px-3 py-3 text-[12px] text-[#6C7067]">La factura autorizada aparece aquí al cobrar la cuenta.</p>
             )}
-          </Card>
-          <Card>
-            <CardTitle>Un solo sistema</CardTitle>
-            <div className="mt-3 grid gap-px overflow-hidden rounded-md border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-2">
-              <div className="bg-white p-3.5">
-                <Label>Hoy</Label>
-                <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#5C6059]">
-                  <li>Reservas contestadas a mano, por llamada y por mensaje</li><li>Plano de mesas que no refleja los cambios del día</li><li>Inventario de licores contado al cierre</li><li>Facturación aparte, en Contífico</li>
-                </ul>
-              </div>
-              <div className="bg-white p-3.5">
-                <Label>Con TreeHouse OS</Label>
-                <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#13241A]">
-                  {["El asistente responde y reserva solo", "La cámara lee la distribución real", "El licor se descuenta al servir y al facturar", "Factura electrónica propia, directa al SRI"].map((x) => <li key={x} className="flex gap-2"><Check size={13} className="mt-0.5 shrink-0 text-[#2F6B42]" />{x}</li>)}
-                </ul>
-              </div>
-            </div>
-          </Card>
+          </section>
+          <section className="shrink-0 rounded-lg border border-[#E4E4E0] bg-white p-3">
+            <h2 className="th-display text-[17px] leading-none text-[#13241A]">Un solo sistema</h2>
+            <ul className="mt-2 flex flex-col gap-1 text-[12px] text-[#13241A]">
+              {["El asistente responde y reserva solo", "La cámara lee la distribución real", "El licor se descuenta al servir y al facturar", "Factura propia, directa al SRI, sin Contífico"].map((x) => (
+                <li key={x} className="flex gap-1.5 leading-snug"><Check size={13} className="mt-0.5 shrink-0 text-[#2F6B42]" /><span>{x}</span></li>
+              ))}
+            </ul>
+          </section>
         </div>
       </div>
     </div>
@@ -882,7 +859,7 @@ export default function DemoView({ onReservation }) {
         @keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(143,224,160,.7); } 50% { box-shadow: 0 0 0 7px rgba(143,224,160,0); } }
         .demo-pulse { animation: demo-pulse 1.4s ease-out infinite; }
       `}</style>
-      <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 ${scene === "reserva" ? "xl:h-full xl:min-h-[560px]" : ""}`}>
+      <div className={`mx-auto flex max-w-[1400px] flex-col gap-4 p-4 xl:h-full xl:min-h-[560px]`}>
         <nav aria-label="Escenas de la demo" className="grid gap-px overflow-hidden rounded-lg border border-[#E4E4E0] bg-[#E4E4E0] sm:grid-cols-3">
           {SCENES.map((s) => {
             const on = s.id === scene;
@@ -897,8 +874,8 @@ export default function DemoView({ onReservation }) {
         </nav>
         {/* La escena 1 queda montada para no perder el chat al cambiar de escena */}
         <div className={scene === "reserva" ? "xl:min-h-0 xl:flex-1" : "hidden"}><ReservaScene reservations={reservations} onBook={book} next={() => setScene("barra")} /></div>
-        {scene === "barra" && <BarScene stock={stock} setStock={setStock} log={log} addLog={addLog} next={() => setScene("ventas")} />}
-        {scene === "ventas" && <SalesScene reservation={reservation} setStock={setStock} addLog={addLog} invoice={invoice} setInvoice={setInvoice} />}
+        {scene === "barra" && <div className="xl:min-h-0 xl:flex-1"><BarScene stock={stock} setStock={setStock} log={log} addLog={addLog} next={() => setScene("ventas")} /></div>}
+        {scene === "ventas" && <div className="xl:min-h-0 xl:flex-1"><SalesScene reservation={reservation} setStock={setStock} addLog={addLog} invoice={invoice} setInvoice={setInvoice} /></div>}
       </div>
     </div>
   );

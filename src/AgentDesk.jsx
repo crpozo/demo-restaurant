@@ -170,11 +170,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views, agents, fil
   // Modo "fill": todo apilado y ajustado al alto disponible, para que la escena quepa en una pantalla.
   if (fill) {
     return (
-      <section className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-[#E4E4E0] bg-white p-4 xl:h-full xl:min-h-0">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="th-display text-[20px] leading-none text-[#13241A]" title="Cada agente de IA usa la computadora como lo haría una persona: abre el sistema, escribe y hace clic.">Agentes por detrás</h2>
-          <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación</span>
-        </div>
+      <section aria-label="Agentes por detrás" className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-[#E4E4E0] bg-white p-4 xl:h-full xl:min-h-0">
         <ul className="flex flex-wrap gap-1.5">
           {roster.map((id) => {
             const on = st.agent === id;
@@ -186,6 +182,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views, agents, fil
               </li>
             );
           })}
+          <li className="ml-auto self-center rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación</li>
         </ul>
         {screenEl}
         {logEl}
@@ -195,15 +192,7 @@ export default function AgentDesk({ run, idle, onMark, focus, views, agents, fil
 
   return (
     <section className="rounded-lg border border-[#E4E4E0] bg-white p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="th-display text-[22px] text-[#13241A]">Agentes por detrás</h2>
-          <p className="mt-0.5 max-w-[640px] text-[12.5px] text-[#6A6F6A]">Cada agente de IA usa la computadora como lo haría una persona: abre el sistema, escribe y hace clic. Así trabaja también con sistemas que no tienen integración.</p>
-        </div>
-        <span className="rounded-[3px] border border-[#D9D9D4] px-2 py-0.5 text-[11px] text-[#5C6059]">Simulación</span>
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.3fr)]">
         <div className="flex min-w-0 flex-col gap-3">
           <ul className="flex flex-col gap-1.5">
             {roster.map((id) => {

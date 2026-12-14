@@ -196,18 +196,18 @@ const FREE = [
 function pickTable(pref, pax, time, taken, declined = []) {
   const avail = FREE.filter((t) => !taken.includes(t.id) && !declined.includes(t.id) && t.seats >= pax);
   const by = (...ids) => ids.map((id) => avail.find((t) => t.id === id)).find(Boolean);
-  const ok = `Listo. Revisé las reservas y la cámara: a las ${time}`;
+  const ok = `Gracias por esperar. Revisé las reservas y la cámara del salón: a las ${time}`;
   const order = pax <= 4 ? by("V2", "B1", "E1", "V3") : by("E1", "V3");
   let t, lead = ok;
   if (pref === "escenario") {
     t = by("E1");
-    if (!t) { t = by("V3") || avail[0]; lead = `Revisé las reservas y la cámara: al frente del escenario ya están reservadas las mesas a las ${time}. Pero`; }
-  } else if (pref === "terraza") { t = by("B1") || order; lead = `Lo siento, la terraza ya está colapsada a las ${time}: las 6 mesas están reservadas. Pero`; }
-  else if (pref === "salon") { t = order; lead = `Lo siento, el salón está lleno a las ${time}: hay un cumpleaños de 12 y el resto está reservado. Pero`; }
-  else if (pref === "ventana") { t = by("V2", "V3"); if (!t) { t = order; lead = "En la ventana ya no me queda nada libre. Pero"; } }
-  else if (pref === "balcon") { t = by("B1"); if (!t) { t = order; lead = "En el balcón ya no me queda una mesa para ese grupo. Pero"; } }
+    if (!t) { t = by("V3") || avail[0]; lead = `Revisé las reservas y la cámara: al frente del escenario ya están reservadas las mesas a las ${time}. Sin embargo,`; }
+  } else if (pref === "terraza") { t = by("B1") || order; lead = `Lo lamento, la terraza ya está completa a las ${time}: las 6 mesas están reservadas. Sin embargo,`; }
+  else if (pref === "salon") { t = order; lead = `Lo siento, el salón está lleno a las ${time}: hay un cumpleaños de 12 y el resto está reservado. Sin embargo,`; }
+  else if (pref === "ventana") { t = by("V2", "V3"); if (!t) { t = order; lead = "Junto a la ventana ya no tenemos mesas disponibles. Sin embargo,"; } }
+  else if (pref === "balcon") { t = by("B1"); if (!t) { t = order; lead = "En el balcón ya no tenemos una mesa para ese grupo. Sin embargo,"; } }
   else if (pref === "izquierda") { t = by("V3") || order; }
-  else { t = order; if (declined.length) lead = "Sin problema. También"; }
+  else { t = order; if (declined.length) lead = "Con gusto. También"; }
   return t ? { ...t, lead } : null;
 }
 const BOOKED = [
@@ -322,7 +322,7 @@ function ReservaScene({ reservations, onBook, next }) {
       if (pick) c.offer = pick.id;
       return makeReservation(c.name || "Cliente", d.reply);
     }
-    if (c.pax && c.time && !c.checked && (pick || /reserv|c[aá]mara|libre|lleno|colapsad/i.test(d.reply))) return checkThen(pick, d.reply);
+    if (c.pax && c.time && !c.checked && (pick || /reserv|c[aá]mara|libre|disponible|lleno|complet|colapsad/i.test(d.reply))) return checkThen(pick, d.reply);
     if (pick) c.offer = pick.id;
     c.phase = c.offer ? (!c.name && /nombre/i.test(d.reply) ? "name" : "offer") : "details";
     say(d.reply);
@@ -330,13 +330,13 @@ function ReservaScene({ reservations, onBook, next }) {
   };
 
   /* ── Guion de reglas ── */
-  const offerText = (p, pax) => `${p.lead} tengo libre la mesa ${p.id} ${p.where}, para ${pax}. ¿Te la separo?`;
-  const none = () => `A las ${ctx.current.time} ya no me queda una mesa libre para ${ctx.current.pax}. Si se libera alguna te aviso por aquí, o te puedo ofrecer otra hora.`;
+  const offerText = (p, pax) => `${p.lead} tenemos disponible la mesa ${p.id} ${p.where}, para ${pax} personas. ¿Desea que se la reserve?`;
+  const none = () => `A las ${ctx.current.time} ya no tenemos una mesa disponible para ${ctx.current.pax} personas. Si se libera alguna le aviso por este medio, o puedo ofrecerle otro horario.`;
   const propose = (pref) => {
     const c = ctx.current, p = pickTable(pref, c.pax, c.time, taken, c.declined);
     if (!p) { c.declined = []; return bot(none()); }
     c.offer = p.id; c.phase = "offer";
-    bot(p.id === view.offer && pref ? `${p.lead} la que me queda libre para ${c.pax} es la misma mesa ${p.id}, ${p.where}. ¿Te la separo?` : offerText(p, c.pax), 1100);
+    bot(p.id === view.offer && pref ? `${p.lead} la mesa disponible para ${c.pax} personas es la misma ${p.id}, ${p.where}. ¿Desea que se la reserve?` : offerText(p, c.pax), 1100);
     return sync();
   };
   const check = () => {
@@ -346,9 +346,9 @@ function ReservaScene({ reservations, onBook, next }) {
   const askMissing = (greet) => {
     const c = ctx.current;
     c.phase = "details";
-    if (c.pax > 12) { c.pax = null; bot("Para más de 12 personas te atiende el equipo de eventos, que te escribe por este chat. Si quieres una mesa, ¿para cuántos sería?"); return sync(); }
+    if (c.pax > 12) { c.pax = null; bot("Para grupos de más de 12 personas le atiende nuestro equipo de eventos, que le escribirá por este chat. Si prefiere una mesa, ¿para cuántas personas sería?"); return sync(); }
     if (c.pax && c.time) return check();
-    bot(`${greet ? "¡Hola! De una. Cuéntame un poquito más: " : ""}${!c.pax && !c.time ? "¿para cuántas personas y a qué hora?" : !c.pax ? "¿para cuántas personas sería?" : "¿a qué hora les espero?"}`);
+    bot(`${greet ? `${(() => { const h = new Date().getHours(); return h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"; })()}, gracias por escribir a TreeHouse Cumbayá. Con gusto le ayudo con su reserva. ` : ""}${!c.pax && !c.time ? "¿Para cuántas personas y a qué hora sería?" : !c.pax ? "¿Para cuántas personas sería?" : "¿A qué hora desea la reserva?"}`);
     return sync();
   };
 
@@ -371,14 +371,14 @@ function ReservaScene({ reservations, onBook, next }) {
     if (c.phase === "offer") {
       if (u.zone) return propose(u.zone);
       if (u.no && !u.yes) { c.declined.push(c.offer); return propose(null); }
-      if (u.yes) { c.phase = "name"; bot("De una. ¿A nombre de quién hago la reserva?"); return sync(); }
-      return bot(`¿Te separo la mesa ${c.offer}?`);
+      if (u.yes) { c.phase = "name"; bot("Con gusto. ¿A nombre de quién registro la reserva?"); return sync(); }
+      return bot(`¿Desea que le reserve la mesa ${c.offer}?`);
     }
     if (c.phase === "name") {
       const name = cleanName(text) || "Cliente";
-      return makeReservation(name, (r) => `Listo, ${name.split(" ")[0]}. Reserva confirmada: mesa ${r.table}, ${c.day} a las ${r.time}, para ${r.pax}. Te escribo una hora antes para recordarte. ¡Que tengas un lindo día!`);
+      return makeReservation(name, (r) => `Perfecto, ${name.split(" ")[0]}. Su reserva está confirmada: mesa ${r.table}, ${c.day} a las ${r.time}, para ${r.pax} personas. Le enviaremos un recordatorio una hora antes. ¡Que tenga un lindo día!`);
     }
-    return bot("A la orden. ¡Que tengas un lindo día!");
+    return bot("Estamos a la orden. ¡Que tenga un lindo día!");
   };
 
   const clearChat = () => {

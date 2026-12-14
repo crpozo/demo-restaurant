@@ -249,7 +249,7 @@ function pickTable(pref, pax, time, taken, declined = []) {
   return t ? { ...t, lead } : null;
 }
 const BOOKED = [
-  ["19:30", "Familia Jaramillo", 4, "V1"], ["19:30", "Cena Kushki", 10, "T4"], ["20:00", "Lucía Montalvo", 4, "S1"], ["20:00", "Esteban Cordero", 4, "T5"],
+  ["19:30", "Familia Jaramillo", 4, "V1"], ["19:30", "Gabriela Paredes", 10, "T4"], ["20:00", "Lucía Montalvo", 4, "S1"], ["20:00", "Esteban Cordero", 4, "T5"],
   ["20:00", "Cumpleaños Vásconez", 12, "S3"], ["20:15", "María Paz Egas", 2, "T1"], ["20:30", "Diego Salazar", 4, "T6"], ["20:30", "Carolina Baquero", 2, "E2"],
 ];
 

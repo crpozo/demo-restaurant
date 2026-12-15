@@ -28,6 +28,21 @@ function ding() {
     });
   } catch { /* sin audio: la notificación igual se ve */ }
 }
+// Tono de llamada ("piii… piii…") mientras conecta. Devuelve la función que lo corta.
+function ringback() {
+  try {
+    dingCtx = dingCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const ac = dingCtx; ac.resume?.();
+    const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + 0.05;
+    o.type = "sine"; o.frequency.value = 425; g.gain.value = 0;
+    for (let i = 0; i < 12; i++) { // 1 s de tono, 0,7 s de silencio
+      const t = t0 + i * 1.7;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.14, t + 0.03); g.gain.setValueAtTime(0.14, t + 0.97); g.gain.linearRampToValueAtTime(0, t + 1);
+    }
+    o.connect(g).connect(ac.destination); o.start();
+    return () => { try { g.gain.cancelScheduledValues(ac.currentTime); g.gain.setTargetAtTime(0, ac.currentTime, 0.02); o.stop(ac.currentTime + 0.15); } catch { /* ya paró */ } };
+  } catch { return () => {}; }
+}
 const ASSET = (f) => `${import.meta.env.BASE_URL}demo/${f}`;
 
 /* ───────────── Video de cámara con marcos que siguen la toma ───────────── */
@@ -406,9 +421,12 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   };
   const voice = useVoiceAgent({ onToolCall: onVoiceTool, session: buildDemoSession });
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [voice.messages.length, voice.partial]);
+  const ringStop = useRef(null);
+  useEffect(() => { if (voice.status !== "connecting") { ringStop.current?.(); ringStop.current = null; } }, [voice.status]);
+  useEffect(() => () => ringStop.current?.(), []);
   const vLive = voice.status === "live", vBusy = voice.status === "connecting";
   const liveCall = voiceOk && !recorded;
-  const dial = () => { audio.current?.pause(); marks.current = null; setAgentRun(null); voice.start(); };
+  const dial = () => { audio.current?.pause(); marks.current = null; setAgentRun(null); ringStop.current?.(); ringStop.current = ringback(); voice.start(); };
   const startCall = () => {
     const a = audio.current; if (!a) return;
     callFired.current = {}; a.currentTime = 0; setCall({ state: "live", t: 0 });

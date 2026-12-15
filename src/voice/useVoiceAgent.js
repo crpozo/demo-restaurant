@@ -128,6 +128,21 @@ export function useVoiceAgent({ onToolCall, session }) {
       } catch {
         throw new Error("No hay acceso al micrófono. Permítelo en el navegador y vuelve a intentar.");
       }
+      // Con audífonos Bluetooth, usar su micrófono baja todo el sonido a calidad de llamada telefónica.
+      // Si el equipo tiene micrófono propio, se usa ese y los audífonos siguen sonando bien.
+      try {
+        const BT = /bluetooth|airpods|buds|beats|bose|sony|jabra|headset|hands-?free|manos libres/i;
+        const label = s.stream.getAudioTracks()[0]?.label || "";
+        if (BT.test(label)) {
+          const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications");
+          const own = mics.find((d) => /built-?in|macbook|integrado|interno|internal|array/i.test(d.label) && !BT.test(d.label));
+          if (own) {
+            const better = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: own.deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+            s.stream.getTracks().forEach((t) => t.stop());
+            s.stream = better;
+          }
+        }
+      } catch { /* se queda con el micrófono que ya tenía */ }
       const source = s.ctx.createMediaStreamSource(s.stream);
       s.worklet = new AudioWorkletNode(s.ctx, "pcm-capture", { processorOptions: { inputRate: s.ctx.sampleRate, targetRate: SAMPLE_RATE } });
       s.worklet.port.onmessage = (e) => {

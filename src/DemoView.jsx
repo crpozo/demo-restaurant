@@ -421,6 +421,12 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
   };
   const voice = useVoiceAgent({ onToolCall: onVoiceTool, session: buildDemoSession });
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [voice.messages.length, voice.partial]);
+  // Ambiente de restaurante de fondo durante la llamada real, bajito, para que suene a un local de verdad.
+  const ambient = useRef(null);
+  useEffect(() => {
+    const a = ambient.current; if (!a) return;
+    if (voice.status === "live") { a.volume = 0.35; a.currentTime = 0; a.play().catch(() => {}); } else a.pause();
+  }, [voice.status]);
   const ringStop = useRef(null);
   useEffect(() => { if (voice.status !== "connecting") { ringStop.current?.(); ringStop.current = null; } }, [voice.status]);
   useEffect(() => () => ringStop.current?.(), []);
@@ -678,6 +684,7 @@ function ReservaScene({ reservations, onBook, onMove, next }) {
           ))}
         </div>
         <div className={`flex h-[600px] flex-col xl:h-auto xl:min-h-0 xl:flex-1 overflow-hidden rounded-[28px] border-[6px] border-[#13241A] ${tab === "b" ? "bg-white" : tab === "c" ? "bg-[#13241A]" : "bg-[#F4F1EC]"} shadow-[0_18px_40px_rgba(19,36,26,0.18)]`}>
+          <audio ref={ambient} src={ASSET("ambiente.mp3")} preload="auto" loop />
           <audio ref={audio} src={ASSET("llamada.mp3")} preload="auto" onTimeUpdate={onCallTime} onEnded={endCall} />
           {tab === "c" && liveCall ? (
             <div className="flex min-h-0 flex-1 flex-col text-white">

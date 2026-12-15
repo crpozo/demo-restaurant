@@ -4,7 +4,7 @@
 class PCMPlayback extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
     super();
-    this.ratio = processorOptions.sourceRate / sampleRate; // 1 cuando el contexto ya está a 24 kHz
+    this.ratio = (processorOptions.sourceRate / sampleRate) * (processorOptions.speed || 1); // 1 cuando el contexto ya está a 24 kHz
     this.prime = Math.round(processorOptions.sourceRate * processorOptions.buffer);
     this.queue = [];
     this.size = 0; // muestras en cola

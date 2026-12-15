@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, SAMPLE_RATE, TTS_VOICE, TTS_WS_URL, VOICE_WS_URL, buildSession } from "./agentConfig.js";
+import { API_BASE, SAMPLE_RATE, TTS_SPEED, TTS_VOICE, TTS_WS_URL, VOICE_WS_URL, buildSession } from "./agentConfig.js";
 
 // Conecta el micrófono del navegador con la Voice Agent API de AssemblyAI.
 // Protocolo: session.update → session.ready → input.audio (PCM16 base64) ⇄ reply.audio, transcript.*, tool.call.
@@ -135,7 +135,7 @@ export function useVoiceAgent({ onToolCall, session }) {
       await s.out.resume();
       await s.ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-capture.js`);
       await s.out.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-playback.js`);
-      s.player = new AudioWorkletNode(s.out, "pcm-playback", { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { sourceRate: SAMPLE_RATE, buffer: JITTER_BUFFER } });
+      s.player = new AudioWorkletNode(s.out, "pcm-playback", { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { sourceRate: SAMPLE_RATE, buffer: JITTER_BUFFER, speed: TTS_VOICE ? TTS_SPEED : 1 } });
       s.player.port.onmessage = (e) => { if (e.data === "idle") { s.speaking = false; s.quietAt = performance.now(); setAgentSpeaking(false); } };
       s.player.connect(s.out.destination);
       try {

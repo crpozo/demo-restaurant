@@ -10,6 +10,7 @@ export const VOICE = "lola";
 // El agente de voz solo trae "lola" (acento de España); con esto escucha y piensa el agente, y habla esta voz.
 // Vacío = usar la voz propia del agente.
 export const TTS_VOICE = "aai-malvina"; // mujer, español de México
+export const TTS_SPEED = 1.07; // el servicio no tiene control de velocidad: se acelera al reproducir (sube apenas el tono)
 export const TTS_WS_URL = "wss://tts.us.assemblyai.com/v1/ws";
 export const TURN_DETECTION = { interrupt_response: true };
 export const SAMPLE_RATE = 24000;

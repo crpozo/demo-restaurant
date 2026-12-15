@@ -6,6 +6,11 @@ export const VOICE_WS_URL = "wss://agents.assemblyai.com/v1/ws";
 // lo ecuatoriano se trabaja en el vocabulario y el trato del prompt.
 export const VOICE = "lola";
 // Sin min_silence ni max_silence: fijarlos apaga el ritmo adaptativo del servicio y el agente tarda más en responder.
+// Voz con la que habla el agente: una voz latinoamericana del catálogo de Streaming TTS de AssemblyAI.
+// El agente de voz solo trae "lola" (acento de España); con esto escucha y piensa el agente, y habla esta voz.
+// Vacío = usar la voz propia del agente.
+export const TTS_VOICE = "aai-malvina"; // mujer, español de México
+export const TTS_WS_URL = "wss://tts.us.assemblyai.com/v1/ws";
 export const TURN_DETECTION = { interrupt_response: true };
 export const SAMPLE_RATE = 24000;
 // Dónde vive el servidor de tokens. Vacío = mismo origen (npm run dev / npm start).

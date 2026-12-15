@@ -8,6 +8,7 @@ Prototipo de sistema operativo para restaurante hecho para TreeHouse Cumbayá. T
 - **Menú:** qué eligen y qué valoran los comensales, qué hacer con cada plato, propuestas semanales de menú del chef y platos nuevos para probar.
 - **Cámaras:** aforo por zona, desperdicio y pronóstico de preparación, sobre fotos reales de referencia con detección simulada.
 - **Llamada real en la Demo:** en la pestaña Llamada del paso 1 la persona habla por el micrófono y el agente de voz de AssemblyAI reserva con las mismas mesas, cámara y lista de reservas de la demo (configuración en `buildDemoSession`, `src/voice/agentConfig.js`). Si el servidor de voz no está conectado, queda la llamada grabada. Las notificaciones de los chats suenan con una campanita generada en el navegador.
+- **Voz del agente:** el agente de voz de AssemblyAI escucha y decide; lo que dice se pronuncia con una voz latinoamericana del catálogo de Streaming TTS de AssemblyAI (`TTS_VOICE` en `src/voice/agentConfig.js`, misma key y mismo token). Si esa conexión falla, habla la voz propia del agente.
 - **Agente de voz:** llamada en vivo con el micrófono usando la [Voice Agent API de AssemblyAI](https://www.assemblyai.com/docs/voice-agents/voice-agent-api), más una llamada de ejemplo grabada.
 
 ## Puesta en marcha

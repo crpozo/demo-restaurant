@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { API_BASE, SAMPLE_RATE, VOICE_WS_URL, buildSession } from "./agentConfig.js";
+import { API_BASE, SAMPLE_RATE, TTS_VOICE, TTS_WS_URL, VOICE_WS_URL, buildSession } from "./agentConfig.js";
 
 // Conecta el micrófono del navegador con la Voice Agent API de AssemblyAI.
 // Protocolo: session.update → session.ready → input.audio (PCM16 base64) ⇄ reply.audio, transcript.*, tool.call.
@@ -35,7 +35,7 @@ export function useVoiceAgent({ onToolCall, session }) {
   const [partial, setPartial] = useState("");
   const [agentSpeaking, setAgentSpeaking] = useState(false);
 
-  const r = useRef({ ws: null, ctx: null, out: null, player: null, stream: null, worklet: null, ready: false, speaking: false, quietAt: 0, pendingResults: [] });
+  const r = useRef({ ws: null, ctx: null, out: null, player: null, stream: null, worklet: null, ready: false, speaking: false, quietAt: 0, pendingResults: [], tts: null, ttsOn: false, ttsDrop: 0, ttsTimer: 0, ttsAlive: 0 });
   const toolRef = useRef(onToolCall);
   toolRef.current = onToolCall;
   const sessionRef = useRef(session); // permite otra configuración del agente (la pestaña Demo usa la suya)
@@ -46,6 +46,8 @@ export function useVoiceAgent({ onToolCall, session }) {
   const stopPlayback = useCallback(() => {
     const s = r.current;
     s.player?.port.postMessage("clear");
+    clearTimeout(s.ttsTimer);
+    if (s.ttsOn && s.tts?.readyState === WebSocket.OPEN) { s.ttsDrop++; s.tts.send(JSON.stringify({ type: "Cancel" })); } // descarta lo que faltaba por decir
     s.speaking = false; s.quietAt = performance.now();
     setAgentSpeaking(false);
   }, []);
@@ -59,6 +61,9 @@ export function useVoiceAgent({ onToolCall, session }) {
     s.out?.close().catch(() => {});
     if (s.ws && s.ws.readyState <= WebSocket.OPEN) s.ws.close();
     if (s.player) s.player.port.onmessage = null;
+    clearTimeout(s.ttsTimer); clearInterval(s.ttsAlive);
+    if (s.tts) { const t = s.tts; s.tts = null; try { t.close(); } catch { /* ya cerrado */ } }
+    s.ttsOn = false; s.ttsDrop = 0;
     Object.assign(s, { ws: null, ctx: null, out: null, player: null, speaking: false, stream: null, worklet: null, pendingResults: [] });
     setPartial("");
     setAgentSpeaking(false);
@@ -75,6 +80,15 @@ export function useVoiceAgent({ onToolCall, session }) {
     s.player.port.postMessage(floats, [floats.buffer]);
   }, []);
 
+  // Con la voz del catálogo: el texto que dice el agente se manda a Streaming TTS y se descarta el audio propio del agente.
+  const say = useCallback((word) => {
+    const s = r.current;
+    if (!s.ttsOn || s.tts?.readyState !== WebSocket.OPEN || !word) return;
+    s.tts.send(JSON.stringify({ type: "Generate", text: `${word} ` }));
+    clearTimeout(s.ttsTimer);
+    s.ttsTimer = setTimeout(() => { if (s.tts?.readyState === WebSocket.OPEN) s.tts.send(JSON.stringify({ type: "Flush" })); }, 180);
+  }, []);
+
   const handle = useCallback(async (msg) => {
     const s = r.current;
     switch (msg.type) {
@@ -82,7 +96,8 @@ export function useVoiceAgent({ onToolCall, session }) {
       // input.speech.started no corta el audio: un "ajá" o el eco lo dispararían. El servidor decide si es interrupción.
       case "transcript.user.delta": setPartial(msg.text || ""); break; // llega el texto completo hasta el momento
       case "transcript.user": setPartial(""); if (msg.text) push("c", msg.text); break;
-      case "reply.audio": play(msg.data); break;
+      case "reply.audio": if (!s.ttsOn) play(msg.data); break;
+      case "transcript.agent.delta": say(msg.delta); break; // llegan las palabras de la respuesta
       case "transcript.agent": if (msg.text) push("a", msg.text); break;
       case "tool.call": {
         let result, isError = false;
@@ -103,7 +118,7 @@ export function useVoiceAgent({ onToolCall, session }) {
       case "session.ended": setStatus("idle"); cleanup(); break;
       default: break;
     }
-  }, [cleanup, fail, play, push, stopPlayback]);
+  }, [cleanup, fail, play, push, say, stopPlayback]);
 
   const start = useCallback(async () => {
     if (status === "connecting" || status === "live") return;
@@ -152,6 +167,29 @@ export function useVoiceAgent({ onToolCall, session }) {
         s.ws.send(JSON.stringify({ type: "input.audio", audio: bytesToBase64(bytes) }));
       };
       source.connect(s.worklet); // solo captura: el micrófono no va a los parlantes
+
+      // Voz del catálogo (opcional): si no conecta, se usa la voz propia del agente.
+      if (TTS_VOICE) {
+        try {
+          const t2 = await fetch(`${API_BASE}/api/voice-token`).then((x) => x.json());
+          const tu = new URL(TTS_WS_URL);
+          Object.entries({ voice_id: TTS_VOICE, language: "spanish", sample_rate: SAMPLE_RATE, encoding: "pcm_s16le", word_boundaries: "false", token: t2.token }).forEach(([k, v]) => tu.searchParams.set(k, v));
+          const tts = new WebSocket(tu);
+          s.tts = tts;
+          await new Promise((ok, no) => {
+            const to = setTimeout(() => no(new Error("timeout")), 4000);
+            tts.addEventListener("message", (ev) => {
+              let m; try { m = JSON.parse(ev.data); } catch { return; }
+              if (m.type === "Begin") { clearTimeout(to); s.ttsOn = true; ok(); }
+              else if (m.type === "Audio") { if (!s.ttsDrop) play(m.audio); }
+              else if (m.type === "Cancelled") s.ttsDrop = Math.max(0, s.ttsDrop - 1);
+            });
+            tts.addEventListener("close", () => { clearTimeout(to); if (r.current.tts === tts) r.current.ttsOn = false; no(new Error("closed")); });
+            tts.addEventListener("error", () => { clearTimeout(to); no(new Error("error")); });
+          });
+          s.ttsAlive = setInterval(() => { if (tts.readyState === WebSocket.OPEN) tts.send(JSON.stringify({ type: "KeepAlive" })); }, 50000);
+        } catch { s.ttsOn = false; try { s.tts?.close(); } catch { /* noop */ } s.tts = null; }
+      }
 
       const url = new URL(VOICE_WS_URL);
       url.searchParams.set("token", body.token);
